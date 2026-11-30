@@ -15,6 +15,7 @@ def main() -> None:
             "manifest.json",
             "mod_main.gd",
             "graph.gd",
+            "pager.gd",
             "settings_panel.tscn",
             "LICENSE",
         ):

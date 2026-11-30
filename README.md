@@ -25,7 +25,7 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
    uv pip install .
    ```
 
-   For a downloaded release, use `uv pip install /path/to/upload_labs_mcp-0.4.0-py3-none-any.whl` in place of `uv pip install .`.
+   For a downloaded release, run `uv pip install /path/to/upload_labs_mcp-0.5.0-py3-none-any.whl`.
 
 5. Register the server with Codex, then open a new session.
 
@@ -47,6 +47,7 @@ Use `get_graph(categories=["hacking"])` to inspect the hacking subsystem. Call `
 | `get_graph(group_ids=["…"], categories=["hacking"])` | Hacking nodes inside the specified frames. Pass just `group_ids` for all their members. Overlapping frames contribute each node once. |
 | `get_graph(categories=["hacking"], include_neighbors=True)` | Also includes directly connected suppliers and consumers outside the selection. Their IDs appear in `external_node_ids`. |
 | `get_graph()` | The full desktop. Each node has an `id`, display `name`, `type` and `category`. Each connection runs from an output (`from`) to an input (`to`). Both endpoints contain a `node_id` and a `port_id`. |
+| `get_graph_page(categories=["hacking"], include_ports=True)` | One page of records and a `next_cursor`. Omit the selectors to read the entire desktop in pages, including port details if requested. |
 | `get_node(node_id)` | One node's ports, resources, upstream `source`, downstream `targets`, and raw in-game `count`, `production` and `required`. An unavailable measurement is `null`. |
 | `get_status()` | `offline`, `loading` or `ready`, plus game, mod and Python server versions. `supports_graph_filters` is `true` on a compatible mod, `false` on a legacy mod, and `null` while offline. An offline `reason` of `disabled` comes from saved preferences. `not_listening` means the TCP connection was refused. |
 
@@ -55,6 +56,38 @@ Port details include the resource, current count, production, required amount, a
 The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
 
 Use `get_node` on a returned ID for port measurements. IDs last for the lifetime of the node in the current game session. Refresh the graph after `node_not_found`, or call `list_groups` after `group_not_found` or `unknown_category`. With a 0.2.0 mod, the Python server can still read the full graph and individual nodes. Install the matching mod ZIP and restart Upload Labs to enable filtering.
+
+### Reading a large save
+
+Use `get_graph_page` to spread the read across game frames. The game fixes the selection when the traversal starts, then samples each node's measurements and links when it visits that node. A newly placed node stays outside that selection. A node deleted before its visit is skipped. A link sampled earlier can still refer to it. Use `get_graph` when all measurements must come from one frame.
+
+This Python MCP client loop processes each page as it arrives.
+
+```python
+args = {"categories": ["hacking"], "include_ports": True, "include_neighbors": True}
+while True:
+    reply = await client.call_tool("get_graph_page", args)
+    if reply.is_error:
+        raise RuntimeError(reply.content[0].text)
+    page = reply.structured_content
+    for record in page["records"]:
+        print(record["kind"], record)
+    if page["next_cursor"] is None:
+        break
+    args = {"cursor": page["next_cursor"]}
+```
+
+Each UTF-8 JSON page fits within 16 KiB, including its cursor. The bridge also budgets space for the MCP server's compact text copy. Records for a single node can span several pages. Join them by ID across the traversal.
+
+| Record kind | Contents |
+| --- | --- |
+| `node` | Selected node with its ID, name, type and category. Includes `paused` when `include_ports=True`. |
+| `port` | Identified by `node_id` and port `id`. Includes name, direction, resource, input `source`, and raw `count`, `production` and `required`. |
+| `connection` | One directed `from` → `to` pair of node and port IDs. With `include_neighbors=True`, connections can cross the selection boundary in either direction. |
+| `external_node` | Summary of a directly connected node outside the selection. Each appears once when neighbors are requested. |
+| `port_target` | An outgoing target outside the selection when ports are requested and neighbors are omitted. Collect destinations from both `connection` and `port_target` by source endpoint to rebuild a port's `targets`. |
+
+Pass only the cursor to continue. Retrying the most recently used cursor returns the same page, including the final page. A cursor expires after two idle minutes, a desktop change or a bridge restart. On `cursor_expired`, discard the partial traversal and start again. The bridge retains up to 32 recent multi-page traversals for retries. On `page_busy`, resume an existing traversal or wait for a slot to expire. If one record exceeds the page budget, the tool reports `record_too_large`. Check `supports_graph_pages` in `get_status()` for compatibility.
 
 ## Connecting to the game
 
@@ -74,10 +107,26 @@ Install the Python package with `uv pip install -e .` to test changes from the w
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+### Performance measurements
+
+Run `.venv/bin/python tests/benchmark_pages.py` to reproduce the comparison. The fixture has four ports and two outgoing connections per node. The table shows p95 time spent dispatching requests and serializing replies in an active game frame, measured on a Core i5-12400F with headless Godot 4.7.2. Two readers request independent pages in the same frame. The timing excludes transport and rendering.
+
+| Nodes | Full detailed snapshot | First page / continuation, one reader | First page / continuation, two readers |
+| ---: | ---: | ---: | ---: |
+| 200 | 27.07 ms | 1.54 / 1.58 ms | 3.03 / 3.42 ms |
+| 1,000 | 155.96 ms | 2.07 / 1.86 ms | 3.88 / 3.45 ms |
+
+The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a separate end-to-end traversal with MCP SDK 2.3.0, the largest of 152 stdio JSON-RPC responses was 16,235 bytes including both result representations. Page counts and timings vary with the scene and machine. CI records fresh measurements and checks response sizes and graph completeness.
+
 ## Building a release
 
 GitHub Actions builds the ZIP and wheel for pull requests and pushes to `main`. The integration suite launches the installed wheel over stdio and loads the packaged mod scripts in headless Godot. It checks category and frame selection, external connections, group edits, settings and legacy bridge compatibility.
 
-Update the version in `pyproject.toml` and the mod manifest, and add upgrade notes to the changelog. Pushing a matching tag such as `v0.3.0` tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
+Update the version in `pyproject.toml` and the mod manifest, and add upgrade notes to the changelog. Pushing a matching tag such as `v0.5.0` tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
+
+## Roadmap
+
+1. Add a `doctor` command to diagnose installation, port discovery and version mismatches.
+2. Add a read-only `trace_flow` tool to follow a resource through upstream suppliers and downstream consumers.
 
 Released under the [MIT License](LICENSE).

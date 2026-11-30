@@ -2,6 +2,7 @@ extends Node
 
 const MOD_MANIFEST := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
 const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
+const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/pager.gd")
 const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.tscn")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
 const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
@@ -22,6 +23,7 @@ class Client:
 	func _init(connection: StreamPeerTCP) -> void:
 		peer = connection
 
+var pager := Pager.new()
 var mod_version: String
 var listener := TCPServer.new()
 var clients: Array[Client] = []
@@ -171,6 +173,7 @@ func _process(_delta: float) -> void:
 		if peer != null:
 			clients.append(Client.new(peer))
 	var now := Time.get_ticks_msec()
+	pager.maintain(get_tree(), now)
 	for i in range(clients.size() - 1, -1, -1):
 		var client := clients[i]
 		if now - client.last_activity > IDLE_MS or not _service(client, now):
@@ -228,8 +231,11 @@ func _dispatch(line: String) -> Dictionary:
 				"mod_version": mod_version,
 				"supports_graph_filters": true,
 				"supports_graph_ports": true,
+				"supports_graph_pages": true,
 				"game_version": ProjectSettings.get_setting("application/config/version", ""),
 			}}
+		"get_graph_page":
+			return pager.page(windows, request)
 		"get_graph", "get_node", "list_groups", "get_filtered_graph", "get_detailed_graph":
 			if windows == null:
 				return _error("scene_loading", "The game desktop is not ready yet.")
@@ -261,6 +267,7 @@ func _exit_tree() -> void:
 
 func _stop_listening() -> void:
 	listener.stop()
+	pager.clear()
 	for client in clients:
 		client.peer.disconnect_from_host()
 	clients.clear()

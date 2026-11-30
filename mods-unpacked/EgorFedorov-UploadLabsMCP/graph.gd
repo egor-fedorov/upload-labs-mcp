@@ -65,6 +65,13 @@ static func filtered_graph(windows: Node, entries: Dictionary, request: Dictiona
 	var neighbors = request.get("include_neighbors", false)
 	if not neighbors is bool or not (request.has("categories") or request.has("group_ids")):
 		return _filter_error("bad_request", "Expected a graph selector and a boolean include_neighbors.")
+	var selection := select_windows(windows, entries, request)
+	if selection.has("error"):
+		return selection
+	return {"result": snapshot(windows, entries, selection.selected, neighbors, include_ports)}
+
+
+static func select_windows(windows: Node, entries: Dictionary, request: Dictionary) -> Dictionary:
 	for key in ["categories", "group_ids"]:
 		if not request.has(key):
 			continue
@@ -103,7 +110,7 @@ static func filtered_graph(windows: Node, entries: Dictionary, request: Dictiona
 			continue
 		if categories.is_empty() or _category(entries.get(_window_type(window))) in categories:
 			selected[str(window.get_instance_id())] = window
-	return {"result": snapshot(windows, entries, selected, neighbors, include_ports)}
+	return {"selected": selected}
 
 
 static func snapshot(windows: Node, entries: Dictionary, selection: Variant = null, include_neighbors := false, include_ports := false) -> Dictionary:
@@ -114,42 +121,48 @@ static func snapshot(windows: Node, entries: Dictionary, selection: Variant = nu
 	for window in candidates:
 		if window.is_queued_for_deletion():
 			continue
-		var node := _summary(window, entries)
-		if include_ports:
-			node["paused"] = window.get("paused")
-			node["ports"] = []
-		nodes.append(node)
-		for port in _ports(window):
-			if not is_instance_valid(port) or port.is_queued_for_deletion():
-				continue
-			var endpoint := _endpoint(window, port)
-			var targets := _targets(port, windows)
-			var source = _neighbor(port.get("input"), windows) if include_neighbors or include_ports else null
-			if include_ports:
-				node.ports.append(_port_details(port, endpoint.port_id, source, targets))
-			for target in targets:
-				if selection != null and not selection.has(target.node_id):
-					if not include_neighbors:
-						continue
-					external[target.node_id] = true
-				connections.append({"from": endpoint, "to": target})
-			# Selected sources are covered by their outgoing connections.
-			if include_neighbors and source != null and not selection.has(source.node_id):
-				external[source.node_id] = true
-				connections.append({"from": source, "to": endpoint})
+		nodes.append(read_window(window, windows, entries, selection, include_neighbors, include_ports,
+			connections, external))
 	for id in external:
-		nodes.append(_summary(instance_from_id(int(id)), entries))
+		nodes.append(node_summary(instance_from_id(int(id)), entries))
 	var result := {"nodes": nodes, "connections": connections}
 	if include_neighbors:
 		result["external_node_ids"] = external.keys()
 	return result
 
 
+static func read_window(window: Node, windows: Node, entries: Dictionary, selection: Variant,
+		include_neighbors: bool, include_ports: bool, connections: Array, external: Dictionary) -> Dictionary:
+	var node := node_summary(window, entries)
+	if include_ports:
+		node["paused"] = window.get("paused")
+		node["ports"] = []
+	for port in _ports(window):
+		if not is_instance_valid(port) or port.is_queued_for_deletion():
+			continue
+		var endpoint := _endpoint(window, port)
+		var targets := _targets(port, windows)
+		var source = _neighbor(port.get("input"), windows) if include_neighbors or include_ports else null
+		if include_ports:
+			node.ports.append(_port_details(port, endpoint.port_id, source, targets))
+		for target in targets:
+			if selection != null and not selection.has(target.node_id):
+				if not include_neighbors:
+					continue
+				external[target.node_id] = true
+			connections.append({"from": endpoint, "to": target})
+		# Selected sources are covered by their outgoing connections.
+		if include_neighbors and source != null and not selection.has(source.node_id):
+			external[source.node_id] = true
+			connections.append({"from": source, "to": endpoint})
+	return node
+
+
 static func find_node(windows: Node, node_id: String) -> Dictionary:
 	for window in windows.get_children():
 		if str(window.get_instance_id()) != node_id or window.is_queued_for_deletion():
 			continue
-		var result := _summary(window, registry(windows))
+		var result := node_summary(window, registry(windows))
 		var ports := []
 		for port in _ports(window):
 			if not is_instance_valid(port) or port.is_queued_for_deletion():
@@ -178,7 +191,7 @@ static func _window_type(window: Node) -> String:
 	return str(kind)
 
 
-static func _summary(window: Node, entries: Dictionary) -> Dictionary:
+static func node_summary(window: Node, entries: Dictionary) -> Dictionary:
 	var kind := _window_type(window)
 	return {"id": str(window.get_instance_id()), "name": _display_name(window),
 		"type": kind, "category": _category(entries.get(kind))}

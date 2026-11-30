@@ -107,7 +107,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
             async with client_for(project, port) as client:
                 tools = (await client.list_tools()).tools
                 self.assertEqual(
-                    {t.name for t in tools}, {"get_status", "get_graph", "get_node", "list_groups"}
+                    {t.name for t in tools}, {"get_status", "get_graph", "get_node", "list_groups", "get_graph_page"}
                 )
                 self.assertTrue(all(t.annotations.read_only_hint for t in tools))
 
@@ -386,4 +386,8 @@ class LegacyBridge(unittest.IsolatedAsyncioTestCase):
             detailed = await client.call_tool("get_graph", {"categories": ["hacking"], "include_ports": True})
             self.assertTrue(detailed.is_error)
             self.assertIn("0.4.0", detailed.content[0].text)
-        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph", "get_detailed_graph"])
+            page = await client.call_tool("get_graph_page")
+            self.assertTrue(page.is_error)
+            self.assertIn("0.5.0", page.content[0].text)
+        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph",
+                                   "get_detailed_graph", "get_graph_page"])

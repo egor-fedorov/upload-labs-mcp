@@ -38,6 +38,7 @@ class Port extends Node:
 	var production := 2.5
 	# Some game objects do not expose a required amount.
 
+var bridge := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/mod_main.gd").new()
 var settings_container := VBoxContainer.new()
 var globals := GameGlobals.new()
 var windows: Node
@@ -51,7 +52,7 @@ func _initialize() -> void:
 	root.add_child(data)
 	globals.name = "Globals"
 	root.add_child(globals)
-	root.add_child(preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/mod_main.gd").new())
+	root.add_child(bridge)
 	var parent: Node = root
 	for part in ["Settings", "TabContainer", "Preferences", "MarginContainer"]:
 		var child := Control.new()
@@ -76,11 +77,23 @@ func _process(_delta: float) -> bool:
 		"inspect":
 			pass
 		"empty":
-			var desktop := Desktop.new()
-			windows = desktop.windows
-			desktop.add_child(windows)
-			root.add_child(desktop)
-			globals.desktop = desktop
+			make_desktop()
+		"ring":
+			make_ring(1000)
+		"hub":
+			var hub := _add_port("Hub", "out", "output")
+			for i in range(1000):
+				var leaf := _add_port("Leaf%d" % i, "in", "input")
+				hub.outputs.append(leaf)
+				leaf.input = hub
+		"mutate_hub":
+			windows.get_node("Leaf998").queue_free()
+			windows.get_node("Leaf999").paused = true
+			_add_port("LateArrival", "in", "input")
+		"expire":
+			bridge.pager.expire_idle(Time.get_ticks_msec() + 120001)
+		"long_name":
+			windows.get_node("FrameA").custom_name = "猫".repeat(6000)
 		"branch":
 			source = _add_port("Source", "out", "output")
 			var left := _add_port("Left", "in", "input")
@@ -169,3 +182,28 @@ func _make_scopes() -> void:
 		frame.position.x = 0 if key == "FrameA" else 40
 		frame.size = Vector2(100 if key == "FrameA" else 160, 30)
 		windows.add_child(frame)
+
+
+func make_desktop() -> void:
+	var desktop := Desktop.new()
+	windows = desktop.windows
+	desktop.add_child(windows)
+	root.add_child(desktop)
+	globals.desktop = desktop
+
+
+func make_ring(count: int) -> void:
+	var nodes := []
+	for i in range(count):
+		var w := GameWindow.new()
+		w.name = "Node%d" % i
+		windows.add_child(w)
+		nodes.append(w)
+		for j in range(4):
+			_attach_port(w, "p%d" % j, "input" if j < 2 else "output")
+	for i in range(count):
+		for j in range(2):
+			var output: Port = nodes[i].containers[2 + j]
+			var target: Port = nodes[(i + j + 1) % count].containers[j]
+			output.outputs.append(target)
+			target.input = output

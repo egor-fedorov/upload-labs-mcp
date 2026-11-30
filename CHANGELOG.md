@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0 — 2026-11-30
+
+- Read large desktops, categories and Node Groups with `get_graph_page`. Pages carry node, port and directed link records within a 16 KiB JSON budget, including for nodes with thousands of targets.
+- Continue with `next_cursor` alone until it is `null`. Selection membership is fixed at the start and each node's values are sampled once on its visit. Retrying the last cursor returns the same records.
+- Added packaged integration checks and a reproducible benchmark covering 1,000 nodes, 2,000 connections, two readers and the byte size of MCP stdio responses.
+- Update the mod ZIP and the Python package, restart Upload Labs and reconnect the MCP client. Check `supports_graph_pages` in `get_status()`. Existing `get_graph` calls still produce a single-frame snapshot.
+
 ## 0.4.0 — 2026-11-30
 
 - Pass `include_ports=True` with categories or Node Group IDs to read all selected nodes' port measurements, resources, connections and pause states in one game snapshot. Immediate external neighbors retain their compact summaries.

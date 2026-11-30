@@ -4,7 +4,7 @@ import asyncio
 import json
 from contextlib import suppress
 from importlib.metadata import version
-from typing import Any
+from typing import Annotated, Any
 
 from mcp import types
 from mcp.server import MCPServer
@@ -57,6 +57,11 @@ async def request(method: str, **params: object) -> dict[str, Any]:
         raise BridgeError("Unexpected bridge protocol. Check the mod version and port.")
     error = reply.get("error")
     if isinstance(error, dict):
+        if error.get("code") == "unknown_method" and method == "get_graph_page":
+            raise BridgeError(
+                "upgrade_required: Install Upload Labs MCP mod 0.5.0 or later "
+                "and restart the game to read graph pages."
+            )
         if error.get("code") == "unknown_method" and method == "get_detailed_graph":
             raise BridgeError(
                 "upgrade_required: Install Upload Labs MCP mod 0.4.0 or later and restart "
@@ -78,7 +83,7 @@ async def request(method: str, **params: object) -> dict[str, Any]:
 
 @mcp.tool(annotations=READ_ONLY)
 async def get_status() -> dict[str, Any]:
-    """Report availability, offline reason, component versions and graph filter support."""
+    """Report availability, offline reason, component versions and graph capabilities."""
     try:
         result = await request("get_status")
     except GameOffline as exc:
@@ -86,6 +91,7 @@ async def get_status() -> dict[str, Any]:
     return {
         "server_version": SERVER_VERSION,
         "mod_version": None,
+        "supports_graph_pages": None if result["status"] == "offline" else False,
         "supports_graph_ports": None if result["status"] == "offline" else False,
         "supports_graph_filters": None if result["status"] == "offline" else False,
         **result,
@@ -111,7 +117,7 @@ async def get_graph(
     Each list selects a union. Passing both selects the intersection. To see incoming
     and outgoing cross-group connections, enable include_neighbors. external_node_ids
     identifies those extra nodes. This option requires a selector. Call get_graph()
-    for the whole desktop.
+    for the whole desktop. For a large selection, use get_graph_page.
 
     Set include_ports=True with a selector to read pause state, port resources,
     source/targets and count/production/required for all selected nodes in one
@@ -126,6 +132,40 @@ async def get_graph(
         method = "get_detailed_graph" if include_ports else "get_filtered_graph"
         return await request(method, **selectors, include_neighbors=include_neighbors)
     return await request("get_graph")
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_graph_page(
+    categories: list[str] | None = None,
+    group_ids: list[str] | None = None,
+    include_ports: bool | None = None,
+    include_neighbors: bool | None = None,
+    cursor: str | None = None,
+) -> Annotated[types.CallToolResult, dict[str, Any]]:
+    """Read a large graph in bounded pages of node, port and link records.
+
+    Start with any get_graph filters, or no filters for all nodes. Membership is
+    fixed at the start. Each node and its links are sampled when visited. A
+    connection points from an output to an input. A port_target records an
+    outgoing link outside a selection when external neighbors are omitted.
+    Continue with the returned next_cursor alone. Stop when it is null.
+    Cursors expire after two idle minutes or a desktop change.
+    """
+    options = {
+        "categories": categories,
+        "group_ids": group_ids,
+        "include_ports": include_ports,
+        "include_neighbors": include_neighbors,
+        "cursor": cursor,
+    }
+    page = await request(
+        "get_graph_page", **{key: val for key, val in options.items() if val is not None}
+    )
+    compact = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+    return types.CallToolResult(
+        content=[types.TextContent(type="text", text=compact)],
+        structured_content=page,
+    )
 
 
 @mcp.tool(annotations=READ_ONLY)
