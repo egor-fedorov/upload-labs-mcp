@@ -1,29 +1,31 @@
 # Upload Labs MCP
 
-Ask Codex “Where does this downloader get its input, and how much is there right now?” The mod reads the live desktop in Upload Labs. A local MCP server exposes its nodes, connections, and port measurements to the assistant.
+Ask Codex “Which nodes feed my hacking setup?” The mod reads the live desktop in Upload Labs. A local MCP server exposes its nodes, connections, and port measurements to the assistant.
 
 See the [changelog](CHANGELOG.md) for version history and upgrade notes.
 
 ## Installation
 
-The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. Run these commands from the repository root.
+The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
 
-1. Build the mod ZIP.
+1. Download the mod ZIP and Python wheel from the same GitHub release, or build the mod ZIP from source.
 
    ```bash
    python3 scripts/build_mod.py
    ```
 
-2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `dist/Egorf-UploadLabsMCP.zip` into it as a ZIP. Start or restart the game.
+2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `Egorf-UploadLabsMCP.zip` (under `dist/` for a source build) into it as a ZIP. Start or restart the game.
 
 3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation and on the first upgrade from 0.1.0.
 
-4. Install the Python server in a virtual environment. With `uv`, run
+4. Install the Python server in a virtual environment. From a source checkout, run
 
    ```bash
    uv venv --python '>=3.11'
    uv pip install .
    ```
+
+   For a downloaded release, use `uv pip install /path/to/upload_labs_mcp-0.3.0-py3-none-any.whl` in place of `uv pip install .`.
 
 5. Register the server with Codex, then open a new session.
 
@@ -35,13 +37,21 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
 
 ## Reading the desktop
 
+Use `get_graph(categories=["hacking"])` to inspect the hacking subsystem. Call `list_groups()` to discover categories and player-created Node Groups on the current desktop.
+
 | Tool | Result |
 | --- | --- |
-| `get_status()` | `offline` when no mod is listening, `loading` while the desktop is unavailable, or `ready`. Includes the game version when the mod responds. |
-| `get_graph()` | All nodes on the desktop, including isolated ones. Each node has a string `id`, a display `name`, and a `type`. Each connection runs from an output (`from`) to an input (`to`). Both endpoints contain a `node_id` and a `port_id`. |
-| `get_node(node_id)` | One node's ports, their resources, upstream `source`, downstream `targets`, and raw in-game `count`, `production`, and `required` values. An unavailable measurement is `null`. |
+| `list_groups()` | `categories` lists each category ID and its live `node_count`, including zero. `node_groups` lists frame IDs and display names. |
+| `get_graph(categories=["hacking", "research"])` | Nodes in either category and connections whose endpoints both belong to the selection. Isolated nodes are included. |
+| `get_graph(group_ids=["…"], categories=["hacking"])` | Hacking nodes inside the specified frames. Pass just `group_ids` for all their members. Overlapping frames contribute each node once. |
+| `get_graph(categories=["hacking"], include_neighbors=True)` | Also includes directly connected suppliers and consumers outside the selection. Their IDs appear in `external_node_ids`. |
+| `get_graph()` | The full desktop. Each node has an `id`, display `name`, `type` and `category`. Each connection runs from an output (`from`) to an input (`to`). Both endpoints contain a `node_id` and a `port_id`. |
+| `get_node(node_id)` | One node's ports, resources, upstream `source`, downstream `targets`, and raw in-game `count`, `production` and `required`. An unavailable measurement is `null`. |
+| `get_status()` | `offline`, `loading` or `ready`, plus game, mod and Python server versions. `supports_graph_filters` is `true` on a compatible mod, `false` on a legacy mod, and `null` while offline. An offline `reason` of `disabled` comes from saved preferences. `not_listening` means the TCP connection was refused. |
 
-Start with `get_graph` and pass the ID of a node to `get_node`. Multiple nodes can share a display name. An ID lasts for the lifetime of the node in the current game session. If a call returns `node_not_found`, refresh the graph. Each call reads the current state, so amounts can change between calls.
+The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
+
+Use `get_node` on a returned ID for port measurements. IDs last for the lifetime of the node in the current game session. Refresh the graph after `node_not_found`, or call `list_groups` after `group_not_found` or `unknown_category`. With a 0.2.0 mod, the Python server can still read the full graph and individual nodes. Install the matching mod ZIP and restart Upload Labs to enable filtering.
 
 ## Connecting to the game
 
@@ -60,5 +70,11 @@ Install the Python package with `uv pip install -e .` to test changes from the w
 ```bash
 .venv/bin/python -m unittest discover -s tests -v
 ```
+
+## Building a release
+
+GitHub Actions builds the ZIP and wheel for pull requests and pushes to `main`. The integration suite launches the installed wheel over stdio and loads the packaged mod scripts in headless Godot. It checks category and frame selection, external connections, group edits, settings and legacy bridge compatibility.
+
+Update the version in `pyproject.toml` and the mod manifest, and add upgrade notes to the changelog. Pushing a matching tag such as `v0.3.0` tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
 
 Released under the [MIT License](LICENSE).

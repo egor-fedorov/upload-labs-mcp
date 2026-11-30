@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — 2026-11-30
+
+- Request individual categories such as `hacking` or inspect named Node Groups by ID. Use `list_groups` to discover category counts and frame IDs. Add `include_neighbors=True` to see the immediate suppliers and consumers outside a selection.
+- `get_status` reports component versions, filter support and the reason the game bridge is offline.
+- Install the 0.3.0 mod ZIP and Python wheel, restart the game and reconnect the MCP client. Existing preferences carry over. The 0.3.0 Python server can read a full graph from a 0.2.0 mod and gives an upgrade hint on filtered queries.
+- Release checks exercise the ZIP and wheel together. A matching version tag prepares a draft GitHub Release with both artifacts.
+
 ## 0.2.0 — 2026-11-30
 
 The game bridge now starts **disabled by default**. To upgrade from 0.1.0, update both the mod and the Python package, restart Upload Labs, then turn on **Enable MCP Server** under **Settings → Preferences → MCP Server**.
