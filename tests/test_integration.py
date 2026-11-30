@@ -14,6 +14,43 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 ROOT = Path(__file__).resolve().parents[1]
+STEAMAPPS = Path("Steam Library/steamapps")
+ROAMING = STEAMAPPS / "compatdata/3606890/pfx/drive_c/users/steamuser/AppData/Roaming"
+
+
+def prepare_game(project):
+    (project / "project.godot").write_text(
+        'config_version=5\n[application]\nconfig/name="Upload Labs"\n'
+        'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="Upload Labs"\n'
+    )
+    shutil.copytree(ROOT / "mods-unpacked", project / "mods-unpacked")
+    shutil.copy(ROOT / "tests/desktop.gd", project)
+    steamapps = project / "Steam/steamapps"
+    steamapps.mkdir(parents=True)
+    library = project / STEAMAPPS
+    (project / ROAMING).mkdir(parents=True)
+    (library / "appmanifest_3606890.acf").touch()
+    (steamapps / "libraryfolders.vdf").write_text(
+        f'"libraryfolders"\n{{\n"0"\n{{\n"path" "{library.parent}"\n}}\n}}\n'
+    )
+
+
+def free_port():
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        return reservation.getsockname()[1]
+
+
+def client_for(project, port):
+    return Client(
+        stdio_client(
+            StdioServerParameters(
+                command=sys.executable,
+                args=["-m", "upload_labs_mcp.server"],
+                env={"UPLOAD_LABS_MCP_PORT": str(port), "XDG_DATA_HOME": str(project)},
+            )
+        )
+    )
 
 
 @contextmanager
@@ -21,7 +58,7 @@ def run_game(project, port):
     env = {
         **os.environ,
         "UPLOAD_LABS_MCP_PORT": str(port),
-        "XDG_DATA_HOME": str(project),
+        "XDG_DATA_HOME": str(project / ROAMING),
     }
     with (project / "godot.log").open("w") as log:
         process = subprocess.Popen(
@@ -52,6 +89,7 @@ async def stage(project, name):
     async with asyncio.timeout(3):
         while command.exists():
             await asyncio.sleep(0.02)
+    return json.loads((project / "controls.json").read_text())
 
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
@@ -59,18 +97,9 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
     async def test_live_tools(self):
         with tempfile.TemporaryDirectory() as directory:
             project = Path(directory)
-            (project / "project.godot").write_text("config_version=5\n")
-            shutil.copytree(ROOT / "mods-unpacked", project / "mods-unpacked")
-            shutil.copy(ROOT / "tests/desktop.gd", project)
-            with socket.socket() as reservation:
-                reservation.bind(("127.0.0.1", 0))
-                port = reservation.getsockname()[1]
-            server = StdioServerParameters(
-                command=sys.executable,
-                args=["-m", "upload_labs_mcp.server"],
-                env={"UPLOAD_LABS_MCP_PORT": str(port)},
-            )
-            async with Client(stdio_client(server)) as client:
+            prepare_game(project)
+            port = free_port()
+            async with client_for(project, port) as client:
                 tools = (await client.list_tools()).tools
                 self.assertEqual(
                     {t.name for t in tools}, {"get_status", "get_graph", "get_node"}
@@ -91,6 +120,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
 
                 self.assertEqual((await read("get_status"))["status"], "offline")
                 with run_game(project, port):
+                    await stage(project, "on")
                     await wait_for_mod()
                     self.assertTrue((await client.call_tool("get_graph")).is_error)
                     await stage(project, "empty")
@@ -152,3 +182,72 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     await wait_for_mod()
                     await stage(project, "empty")
                     self.assertEqual((await read("get_graph"))["nodes"], [])
+
+    async def test_preferences(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        initial_port = free_port()
+        async with client_for(project, initial_port) as client:
+
+            async def status():
+                result = await client.call_tool("get_status")
+                self.assertFalse(result.is_error, result.content)
+                return result.structured_content["status"]
+
+            with run_game(project, initial_port):
+                initial = await stage(project, "inspect")
+                self.assertEqual(
+                    initial, {"enabled": False, "port": str(initial_port), "error": ""}
+                )
+                self.assertEqual(await status(), "offline")
+                self.assertTrue((await stage(project, "on"))["enabled"])
+                self.assertEqual(await status(), "loading")
+                with socket.socket() as busy:
+                    busy.bind(("127.0.0.1", 0))
+                    busy.listen()
+                    for port in (
+                        "0",
+                        "65536",
+                        "5.2",
+                        "abc",
+                        str(busy.getsockname()[1]),
+                    ):
+                        rejected = await stage(project, f"apply {port}")
+                        self.assertTrue(rejected["error"])
+                        self.assertTrue(rejected["enabled"])
+                        self.assertEqual(await status(), "loading")
+                new_port = free_port()
+                changed = await stage(project, f"enter {new_port}")
+                self.assertEqual(changed["error"], "")
+                self.assertEqual(await status(), "loading")
+                with self.assertRaises(ConnectionRefusedError):
+                    await asyncio.open_connection("127.0.0.1", initial_port)
+
+            with run_game(project, initial_port):
+                saved = await stage(project, "inspect")
+                self.assertEqual(
+                    saved, {"enabled": True, "port": str(new_port), "error": ""}
+                )
+                reader, writer = await asyncio.open_connection("127.0.0.1", new_port)
+                try:
+                    writer.write(b'{"protocol":')
+                    await writer.drain()
+                    await asyncio.sleep(0.1)
+                    self.assertFalse((await stage(project, "off"))["enabled"])
+                    self.assertEqual(await asyncio.wait_for(reader.read(1), 2), b"")
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+                self.assertEqual(await status(), "offline")
+                self.assertEqual(
+                    (await stage(project, f"apply {initial_port}"))["error"], ""
+                )
+                with self.assertRaises(ConnectionRefusedError):
+                    await asyncio.open_connection("127.0.0.1", initial_port)
+
+            with run_game(project, new_port):
+                saved = await stage(project, "inspect")
+                self.assertEqual(
+                    saved, {"enabled": False, "port": str(initial_port), "error": ""}
+                )
+                self.assertEqual(await status(), "offline")

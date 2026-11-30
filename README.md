@@ -14,14 +14,16 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
 
 2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `dist/Egorf-UploadLabsMCP.zip` into it as a ZIP. Start or restart the game.
 
-3. Install the Python server in a virtual environment. With `uv`, run
+3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation and on the first upgrade from 0.1.0.
+
+4. Install the Python server in a virtual environment. With `uv`, run
 
    ```bash
    uv venv --python '>=3.11'
    uv pip install .
    ```
 
-4. Register the server with Codex, then open a new session.
+5. Register the server with Codex, then open a new session.
 
    ```bash
    codex mcp add upload_labs -- "$PWD/.venv/bin/upload-labs-mcp"
@@ -41,17 +43,17 @@ Start with `get_graph` and pass the ID of a node to `get_node`. Multiple nodes c
 
 ## Connecting to the game
 
-The Python server speaks MCP over stdio and contacts the mod over TCP at `127.0.0.1:37689`. Start the game and client in either order. If `get_status` reports `offline` while the game is open, check that the ZIP is in `mods` and look for `UploadLabsMCP: listening` in the Godot log.
+The MCP client starts the Python server over stdio. The game accepts connections only on `127.0.0.1`. Turning off **Enable MCP Server** closes the game listener and its active connections immediately. The tools remain available in Codex, and `get_status` returns `offline`.
 
-If the port is in use, set `UPLOAD_LABS_MCP_PORT` for both processes. For example, enter `UPLOAD_LABS_MCP_PORT=37690 %command%` in the Steam launch options, then configure Codex with the matching port.
+In **Settings → Preferences → MCP Server**, enter a port from `1` to `65535` and press **Enter** or **Apply**. You can set the port while the server is off. If a new port is busy, the game displays an error and continues listening on the current port. The game remembers both settings across restarts.
 
-```bash
-codex mcp add upload_labs --env UPLOAD_LABS_MCP_PORT=37690 -- "$PWD/.venv/bin/upload-labs-mcp"
-```
+The mod stores its settings in `user://upload-labs-mcp.json`. On Linux, the Python server finds the game's Proton prefix through the Steam libraries for app `3606890` and reads the saved settings on each tool call. You can change the port with Codex open. If you launch the game with a separate Proton prefix, pass that same `STEAM_COMPAT_DATA_PATH` to the Python process.
+
+Before settings are saved, the initial port is `37689` or the value of `UPLOAD_LABS_MCP_PORT` in the game's environment. The Python server also supports this variable when connecting to an older mod without a settings file. Saved game settings take precedence.
 
 ## Development
 
-Install the Python package with `uv pip install -e .` to test changes from the working tree. The integration test also needs Godot 4.7 available as `godot` on your PATH. It runs the mod on a disposable scene and calls the server through stdio. It covers branching connections, a deleted node, missing and zero measurements, and reconnecting after the game restarts.
+Install the Python package with `uv pip install -e .` to test changes from the working tree. The integration test also needs Godot 4.7 available as `godot` on your PATH. It runs the mod on a disposable scene and calls the server through stdio. It covers branching connections, a deleted node, missing and zero measurements, and reconnecting after the game restarts. It also exercises the preference controls, occupied ports, and discovery across Steam libraries.
 
 ```bash
 .venv/bin/python -m unittest discover -s tests -v

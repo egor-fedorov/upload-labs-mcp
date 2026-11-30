@@ -2,37 +2,22 @@
 
 import asyncio
 import json
-import os
 from contextlib import suppress
 from typing import Any
 
 from mcp import types
 from mcp.server import MCPServer
 
+from .settings import BridgeError, GameOffline, game_port
+
 PROTOCOL = "upload-labs/1"
-DEFAULT_PORT = 37689
 TIMEOUT = 8
 MAX_REPLY = 16 * 1024 * 1024
 READ_ONLY = types.ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, openWorldHint=False
 )
 
-mcp = MCPServer("Upload Labs", version="0.1.0")
-
-
-class BridgeError(Exception):
-    """An actionable error which MCP reports to the calling client."""
-
-
-class GameOffline(BridgeError):
-    """No mod is listening at the configured address."""
-
-
-def game_port() -> int:
-    value = os.environ.get("UPLOAD_LABS_MCP_PORT", str(DEFAULT_PORT))
-    if not value.isascii() or not value.isdecimal() or not 1 <= int(value) <= 65535:
-        raise BridgeError("UPLOAD_LABS_MCP_PORT must be an integer from 1 to 65535.")
-    return int(value)
+mcp = MCPServer("Upload Labs", version="0.2.0")
 
 
 async def request(method: str, **params: str) -> dict[str, Any]:

@@ -11,7 +11,13 @@ def main() -> None:
     target = ROOT / "dist" / f"{MOD.name}.zip"
     target.parent.mkdir(exist_ok=True)
     with ZipFile(target, "w") as archive:
-        for name in ("manifest.json", "mod_main.gd", "graph.gd", "LICENSE"):
+        for name in (
+            "manifest.json",
+            "mod_main.gd",
+            "graph.gd",
+            "settings_panel.tscn",
+            "LICENSE",
+        ):
             source = ROOT / "LICENSE" if name == "LICENSE" else ROOT / MOD / name
             entry = ZipInfo((MOD / name).as_posix())
             archive.writestr(entry, source.read_bytes(), compress_type=ZIP_DEFLATED)

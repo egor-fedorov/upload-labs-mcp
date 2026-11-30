@@ -1,6 +1,9 @@
 extends Node
 
 const Graph := preload("res://mods-unpacked/Egorf-UploadLabsMCP/graph.gd")
+const SettingsPanel := preload("res://mods-unpacked/Egorf-UploadLabsMCP/settings_panel.tscn")
+const SETTINGS_FILE := "user://upload-labs-mcp.json"
+const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
 const PROTOCOL := "upload-labs/1"
 const DEFAULT_PORT := 37689
 const MAX_CLIENTS := 8
@@ -22,22 +25,141 @@ var listener := TCPServer.new()
 var clients: Array[Client] = []
 
 
+var port := DEFAULT_PORT
+var startup_error := ""
+
+
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var port := DEFAULT_PORT
-	if OS.has_environment("UPLOAD_LABS_MCP_PORT"):
-		var configured := OS.get_environment("UPLOAD_LABS_MCP_PORT")
-		if not configured.is_valid_int() or configured.to_int() < 1 or configured.to_int() > 65535:
-			push_error("UploadLabsMCP: UPLOAD_LABS_MCP_PORT must be an integer from 1 to 65535.")
-			set_process(false)
-			return
-		port = configured.to_int()
-	var error := listener.listen(port, "127.0.0.1")
-	if error != OK:
-		push_error("UploadLabsMCP: cannot listen on 127.0.0.1:%d (%s)" % [port, error_string(error)])
-		set_process(false)
+	set_process(false)
+	get_tree().node_added.connect(_on_node_added)
+	for node in get_tree().root.find_children("SettingsContainer", "VBoxContainer", true, false):
+		_on_node_added(node)
+	var initial := OS.get_environment("UPLOAD_LABS_MCP_PORT")
+	if initial.is_valid_int() and initial.to_int() >= 1 and initial.to_int() <= 65535:
+		port = initial.to_int()
+	if not FileAccess.file_exists(SETTINGS_FILE):
 		return
-	print("UploadLabsMCP: listening on 127.0.0.1:%d" % port)
+	var parser := JSON.new()
+	var error := parser.parse(FileAccess.get_file_as_string(SETTINGS_FILE))
+	if error != OK or not _valid_settings(parser.data):
+		startup_error = "Saved MCP settings could not be read. Apply settings to replace them."
+		push_warning(startup_error)
+		return
+	port = int(parser.data.port)
+	if parser.data.enabled:
+		startup_error = _configure(true, port, false)
+		if not startup_error.is_empty():
+			push_warning(startup_error)
+
+
+func _valid_settings(data: Variant) -> bool:
+	if not data is Dictionary or not data.get("enabled") is bool:
+		return false
+	var number = data.get("port")
+	if not (number is float or number is int):
+		return false
+	return number >= 1 and number <= 65535 and number == int(number)
+
+
+func _save_settings(enabled: bool, new_port: int) -> Error:
+	var temporary := SETTINGS_FILE + ".%d.tmp" % OS.get_process_id()
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return FileAccess.get_open_error()
+	var saved := file.store_string(JSON.stringify({"enabled": enabled, "port": new_port}))
+	file.flush()
+	var error := file.get_error()
+	file.close()
+	if saved and error == OK:
+		error = DirAccess.rename_absolute(temporary, SETTINGS_FILE)
+	elif error == OK:
+		error = ERR_FILE_CANT_WRITE
+	if error != OK:
+		DirAccess.remove_absolute(temporary)
+	return error
+
+
+func _configure(enabled: bool, new_port: int, persist: bool = true) -> String:
+	var next_listener: TCPServer
+	if enabled and (not listener.is_listening() or port != new_port):
+		next_listener = TCPServer.new()
+		var error := next_listener.listen(new_port, "127.0.0.1")
+		if error != OK:
+			return "Cannot listen on port %d (%s)." % [new_port, error_string(error)]
+	if persist:
+		var error := _save_settings(enabled, new_port)
+		if error != OK:
+			if next_listener:
+				next_listener.stop()
+			return "Could not save MCP settings (%s)." % error_string(error)
+	if not enabled or next_listener:
+		_stop_listening()
+	if next_listener:
+		listener = next_listener
+		print("UploadLabsMCP: listening on 127.0.0.1:%d" % new_port)
+	port = new_port
+	set_process(enabled)
+	startup_error = ""
+	return ""
+
+
+func _on_node_added(node: Node) -> void:
+	if node is VBoxContainer and node.name == &"SettingsContainer":
+		var tab := node.get_node_or_null("../../../..")
+		if tab != null and tab.get_node_or_null(PREFERENCES) == node:
+			_attach_panel.call_deferred(node)
+
+
+func _attach_panel(container) -> void:
+	if not is_instance_valid(container) or container.has_node("MCPServerSettings"):
+		return
+	var panel := SettingsPanel.instantiate()
+	container.add_child(panel)
+	var links: Node = container.get_node_or_null("Links")
+	if links:
+		container.move_child(panel, links.get_index())
+	var toggle: CheckButton = panel.get_node("Enabled")
+	var field: LineEdit = panel.get_node("PortRow/Port")
+	field.text = str(port)
+	toggle.set_pressed_no_signal(listener.is_listening())
+	toggle.toggled.connect(func(on: bool): _apply_panel(panel, on, on))
+	panel.get_node("PortRow/Apply").pressed.connect(func(): _apply_panel(panel, toggle.button_pressed, true))
+	field.text_submitted.connect(func(_text: String): _apply_panel(panel, toggle.button_pressed, true))
+	panel.visibility_changed.connect(func():
+		if panel.is_visible_in_tree():
+			field.text = str(port)
+			toggle.set_pressed_no_signal(listener.is_listening())
+			_show_error(panel, startup_error)
+	)
+	_show_error(panel, startup_error)
+
+
+func _apply_panel(panel: Node, enabled: bool, read_port: bool) -> void:
+	var toggle: CheckButton = panel.get_node("Enabled")
+	var field: LineEdit = panel.get_node("PortRow/Port")
+	var new_port := port
+	var message := ""
+	if read_port:
+		var value := field.text.strip_edges()
+		if not value.is_valid_int() or value.to_int() < 1 or value.to_int() > 65535:
+			message = "Enter a port from 1 to 65535."
+		else:
+			new_port = value.to_int()
+	if message.is_empty():
+		message = _configure(enabled, new_port)
+	if message.is_empty():
+		field.text = str(port)
+	elif listener.is_listening():
+		message += " Listening on port %d." % port
+	toggle.set_pressed_no_signal(listener.is_listening())
+	_show_error(panel, message)
+
+
+func _show_error(panel: Node, message: String) -> void:
+	var label: Label = panel.get_node("Error")
+	label.text = message
+	label.visible = not message.is_empty()
 
 
 func _process(_delta: float) -> void:
@@ -123,6 +245,10 @@ func _error(code: String, message: String) -> Dictionary:
 
 
 func _exit_tree() -> void:
+	_stop_listening()
+
+
+func _stop_listening() -> void:
 	listener.stop()
 	for client in clients:
 		client.peer.disconnect_from_host()

@@ -21,6 +21,7 @@ class Port extends Node:
 	var production := 2.5
 	# Some game objects do not expose a required amount.
 
+var settings_container := VBoxContainer.new()
 var globals := GameGlobals.new()
 var windows: Node
 var source: Port
@@ -31,6 +32,14 @@ func _initialize() -> void:
 	globals.name = "Globals"
 	root.add_child(globals)
 	root.add_child(preload("res://mods-unpacked/Egorf-UploadLabsMCP/mod_main.gd").new())
+	var parent: Node = root
+	for part in ["Settings", "TabContainer", "Preferences", "MarginContainer"]:
+		var child := Control.new()
+		child.name = part
+		parent.add_child(child)
+		parent = child
+	settings_container.name = "SettingsContainer"
+	parent.add_child(settings_container)
 
 
 func _process(_delta: float) -> bool:
@@ -38,7 +47,14 @@ func _process(_delta: float) -> bool:
 	if not FileAccess.file_exists("res://stage"):
 		return false
 	var stage := FileAccess.get_file_as_string("res://stage")
+	var panel := settings_container.get_node_or_null("MCPServerSettings")
+	if panel == null:
+		return false
 	match stage:
+		"on", "off":
+			panel.get_node("Enabled").button_pressed = stage == "on"
+		"inspect":
+			pass
 		"empty":
 			var desktop := Desktop.new()
 			windows = desktop.windows
@@ -60,6 +76,20 @@ func _process(_delta: float) -> bool:
 			right.input = null
 		"delete":
 			right.get_parent().queue_free()
+		_:
+			var field: LineEdit = panel.get_node("PortRow/Port")
+			field.text = stage.get_slice(" ", 1)
+			if stage.begins_with("enter "):
+				field.text_submitted.emit(field.text)
+			else:
+				panel.get_node("PortRow/Apply").pressed.emit()
+	var result := FileAccess.open("res://controls.json", FileAccess.WRITE)
+	result.store_string(JSON.stringify({
+		"enabled": panel.get_node("Enabled").button_pressed,
+		"port": panel.get_node("PortRow/Port").text,
+		"error": panel.get_node("Error").text,
+	}))
+	result.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
 	return false
 

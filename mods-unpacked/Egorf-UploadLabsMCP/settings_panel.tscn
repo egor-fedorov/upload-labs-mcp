@@ -1,0 +1,27 @@
+[gd_scene format=3]
+
+[node name="MCPServerSettings" type="VBoxContainer"]
+
+[node name="Title" type="Label" parent="."]
+text = "MCP Server"
+
+[node name="Enabled" type="CheckButton" parent="."]
+text = "Enable MCP Server"
+
+[node name="PortRow" type="HBoxContainer" parent="."]
+
+[node name="Label" type="Label" parent="PortRow"]
+size_flags_horizontal = 3
+text = "Port"
+
+[node name="Port" type="LineEdit" parent="PortRow"]
+custom_minimum_size = Vector2(140, 0)
+accessibility_name = "MCP server port"
+virtual_keyboard_type = 2
+
+[node name="Apply" type="Button" parent="PortRow"]
+text = "Apply"
+
+[node name="Error" type="Label" parent="."]
+visible = false
+autowrap_mode = 3
