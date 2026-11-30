@@ -1,0 +1,88 @@
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: 4.7.2-stable
+      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      UPLOAD_LABS_TEST_MOD_ZIP: dist/Egorf-UploadLabsMCP.zip
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install headless test engine
+        run: |
+          binary="Godot_v${GODOT_VERSION}_linux.x86_64"
+          releases="https://github.com/godotengine/godot-builds/releases/download"
+          curl --fail --location --retry 3 "$releases/$GODOT_VERSION/$binary.zip" -o "$RUNNER_TEMP/godot.zip"
+          echo "$GODOT_SHA256  $RUNNER_TEMP/godot.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          install -Dm755 "$RUNNER_TEMP/$binary" "$RUNNER_TEMP/bin/godot"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Build ZIP and wheel
+        run: |
+          python scripts/build_mod.py
+          python -m pip wheel --no-deps --wheel-dir dist .
+      - name: Test the packaged pair
+        run: |
+          godot --headless --version
+          python -m venv "$RUNNER_TEMP/test-env"
+          "$RUNNER_TEMP/test-env/bin/python" -m pip install dist/*.whl
+          "$RUNNER_TEMP/test-env/bin/python" -m unittest discover -s tests -v
+      - name: Verify release tag matches the tested packages
+        if: github.ref_type == 'tag'
+        run: |
+          "$RUNNER_TEMP/test-env/bin/python" - <<'PY'
+          import os
+          from importlib.metadata import version
+
+          expected = "v" + version("upload-labs-mcp")
+          if os.environ["GITHUB_REF_NAME"] != expected:
+              raise SystemExit(f"The tested package requires tag {expected}")
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upload-labs-mcp
+          path: |
+            dist/*.zip
+            dist/*.whl
+          if-no-files-found: error
+
+  draft-release:
+    needs: build
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency: release-${{ github.ref }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: upload-labs-mcp
+          path: dist
+      - name: Attach tested artifacts to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" != true ]]; then
+              echo "Release $TAG is already published."
+              exit 1
+            fi
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* --verify-tag --draft --title "$TAG" --generate-notes
+          fi
