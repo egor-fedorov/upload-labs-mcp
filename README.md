@@ -2,6 +2,8 @@
 
 Ask Codex “Where does this downloader get its input, and how much is there right now?” The mod reads the live desktop in Upload Labs. A local MCP server exposes its nodes, connections, and port measurements to the assistant.
 
+See the [changelog](CHANGELOG.md) for version history and upgrade notes.
+
 ## Installation
 
 The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. Run these commands from the repository root.
