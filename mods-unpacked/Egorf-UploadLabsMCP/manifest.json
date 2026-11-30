@@ -1,0 +1,15 @@
+{
+  "name": "UploadLabsMCP",
+  "namespace": "Egorf",
+  "version_number": "0.1.0",
+  "description": "Read the current desktop graph from a local MCP client.",
+  "website_url": "",
+  "dependencies": [],
+  "extra": {
+    "godot": {
+      "authors": ["Egor Fyodorov"],
+      "compatible_game_version": ["3.0.16"],
+      "compatible_mod_loader_version": ["7.0.1"]
+    }
+  }
+}
