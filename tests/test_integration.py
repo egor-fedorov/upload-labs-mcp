@@ -210,6 +210,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 await stage(project, "scopes")
                 status = await read("get_status")
                 self.assertTrue(status["supports_graph_filters"])
+                self.assertTrue(status["supports_graph_ports"])
                 self.assertEqual(status["server_version"], version("upload-labs-mcp"))
                 self.assertEqual(status["mod_version"], status["server_version"])
                 groups = await read("list_groups")
@@ -231,6 +232,22 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 )
                 ids = {n["name"]: n["id"] for n in expanded["nodes"]}
                 self.assertCountEqual(expanded["external_node_ids"], [ids["Network"], ids["Research"]])
+                self.assertTrue(all("ports" not in n for n in expanded["nodes"]))
+                detailed = await read("get_graph", categories=["hacking"], include_ports=True,
+                                      include_neighbors=True)
+                self.assertEqual(detailed["connections"], expanded["connections"])
+                self.assertCountEqual(detailed["external_node_ids"], expanded["external_node_ids"])
+                for node in detailed["nodes"]:
+                    if node["id"] in detailed["external_node_ids"]:
+                        self.assertNotIn("ports", node)
+                    else:
+                        self.assertEqual(node, await read("get_node", node_id=node["id"]))
+                framed = await read("get_graph", group_ids=[a["id"]], categories=["hacking"],
+                                    include_ports=True)
+                (hack,) = framed["nodes"]
+                self.assertEqual(hack["name"], "Hack")
+                self.assertEqual(hack["ports"][0]["source"]["node_id"], ids["Network"])
+                self.assertEqual(framed["connections"], [])
                 edges = [
                     {"from": {"node_id": ids[left], "port_id": "out"},
                      "to": {"node_id": ids[right], "port_id": "in"}}
@@ -253,6 +270,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     ({"categories": []}, "bad_request"),
                     ({"group_ids": []}, "bad_request"),
                     ({"include_neighbors": True}, "bad_request"),
+                    ({"include_ports": True}, "bad_request"),
                 ]:
                     error = await client.call_tool("get_graph", params)
                     self.assertTrue(error.is_error)
@@ -365,4 +383,7 @@ class LegacyBridge(unittest.IsolatedAsyncioTestCase):
                 error = await client.call_tool(name, args)
                 self.assertTrue(error.is_error)
                 self.assertIn("upgrade_required", error.content[0].text)
-        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph"])
+            detailed = await client.call_tool("get_graph", {"categories": ["hacking"], "include_ports": True})
+            self.assertTrue(detailed.is_error)
+            self.assertIn("0.4.0", detailed.content[0].text)
+        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph", "get_detailed_graph"])

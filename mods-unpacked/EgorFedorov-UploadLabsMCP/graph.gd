@@ -61,7 +61,7 @@ static func _filter_error(code: String, message: String) -> Dictionary:
 	return {"error": {"code": code, "message": message + " Use list_groups() for available IDs."}}
 
 
-static func filtered_graph(windows: Node, entries: Dictionary, request: Dictionary) -> Dictionary:
+static func filtered_graph(windows: Node, entries: Dictionary, request: Dictionary, include_ports := false) -> Dictionary:
 	var neighbors = request.get("include_neighbors", false)
 	if not neighbors is bool or not (request.has("categories") or request.has("group_ids")):
 		return _filter_error("bad_request", "Expected a graph selector and a boolean include_neighbors.")
@@ -103,10 +103,10 @@ static func filtered_graph(windows: Node, entries: Dictionary, request: Dictiona
 			continue
 		if categories.is_empty() or _category(entries.get(_window_type(window))) in categories:
 			selected[str(window.get_instance_id())] = window
-	return {"result": snapshot(windows, entries, selected, neighbors)}
+	return {"result": snapshot(windows, entries, selected, neighbors, include_ports)}
 
 
-static func snapshot(windows: Node, entries: Dictionary, selection: Variant = null, include_neighbors := false) -> Dictionary:
+static func snapshot(windows: Node, entries: Dictionary, selection: Variant = null, include_neighbors := false, include_ports := false) -> Dictionary:
 	var nodes := []
 	var connections := []
 	var external := {}
@@ -114,23 +114,29 @@ static func snapshot(windows: Node, entries: Dictionary, selection: Variant = nu
 	for window in candidates:
 		if window.is_queued_for_deletion():
 			continue
-		nodes.append(_summary(window, entries))
+		var node := _summary(window, entries)
+		if include_ports:
+			node["paused"] = window.get("paused")
+			node["ports"] = []
+		nodes.append(node)
 		for port in _ports(window):
 			if not is_instance_valid(port) or port.is_queued_for_deletion():
 				continue
 			var endpoint := _endpoint(window, port)
-			for target in _targets(port, windows):
+			var targets := _targets(port, windows)
+			var source = _neighbor(port.get("input"), windows) if include_neighbors or include_ports else null
+			if include_ports:
+				node.ports.append(_port_details(port, endpoint.port_id, source, targets))
+			for target in targets:
 				if selection != null and not selection.has(target.node_id):
 					if not include_neighbors:
 						continue
 					external[target.node_id] = true
 				connections.append({"from": endpoint, "to": target})
-			if include_neighbors:
-				# Selected sources were already covered by their outgoing connections.
-				var source = _neighbor(port.get("input"), windows)
-				if source != null and not selection.has(source.node_id):
-					external[source.node_id] = true
-					connections.append({"from": source, "to": endpoint})
+			# Selected sources are covered by their outgoing connections.
+			if include_neighbors and source != null and not selection.has(source.node_id):
+				external[source.node_id] = true
+				connections.append({"from": source, "to": endpoint})
 	for id in external:
 		nodes.append(_summary(instance_from_id(int(id)), entries))
 	var result := {"nodes": nodes, "connections": connections}
@@ -148,18 +154,8 @@ static func find_node(windows: Node, node_id: String) -> Dictionary:
 		for port in _ports(window):
 			if not is_instance_valid(port) or port.is_queued_for_deletion():
 				continue
-			var resource = port.get("resource")
-			ports.append({
-				"id": _port_id(window, port),
-				"name": str(port.name),
-				"direction": _direction(port),
-				"resource": null if resource == "" else resource,
-				"source": _neighbor(port.get("input"), windows),
-				"targets": _targets(port, windows),
-				"count": _metric(port, "count"),
-				"production": _metric(port, "production"),
-				"required": _metric(port, "required"),
-			})
+			ports.append(_port_details(port, _port_id(window, port),
+				_neighbor(port.get("input"), windows), _targets(port, windows)))
 		result["ports"] = ports
 		result["paused"] = window.get("paused")
 		return result
@@ -191,6 +187,21 @@ static func _summary(window: Node, entries: Dictionary) -> Dictionary:
 static func _ports(window: Node) -> Array:
 	var ports = window.get("containers")
 	return ports if ports is Array else []
+
+
+static func _port_details(port: Node, port_id: String, source: Variant, targets: Array) -> Dictionary:
+	var resource = port.get("resource")
+	return {
+		"id": port_id,
+		"name": str(port.name),
+		"direction": _direction(port),
+		"resource": null if resource == "" else resource,
+		"source": source,
+		"targets": targets,
+		"count": _metric(port, "count"),
+		"production": _metric(port, "production"),
+		"required": _metric(port, "required"),
+	}
 
 
 static func _port_id(window: Node, port: Node) -> String:

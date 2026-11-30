@@ -227,17 +227,19 @@ func _dispatch(line: String) -> Dictionary:
 				"status": "loading" if windows == null else "ready",
 				"mod_version": mod_version,
 				"supports_graph_filters": true,
+				"supports_graph_ports": true,
 				"game_version": ProjectSettings.get_setting("application/config/version", ""),
 			}}
-		"get_graph", "get_node", "list_groups", "get_filtered_graph":
+		"get_graph", "get_node", "list_groups", "get_filtered_graph", "get_detailed_graph":
 			if windows == null:
 				return _error("scene_loading", "The game desktop is not ready yet.")
 			if request.method == "get_graph":
 				return {"result": Graph.snapshot(windows, Graph.registry(windows))}
 			if request.method == "list_groups":
 				return {"result": Graph.list_groups(windows, Graph.registry(windows))}
-			if request.method == "get_filtered_graph":
-				return Graph.filtered_graph(windows, Graph.registry(windows), request)
+			if request.method in ["get_filtered_graph", "get_detailed_graph"]:
+				return Graph.filtered_graph(windows, Graph.registry(windows), request,
+					request.method == "get_detailed_graph")
 			var node_id = request.get("node_id")
 			if not node_id is String or node_id.is_empty():
 				return _error("bad_request", "Expected a node_id from get_graph.")

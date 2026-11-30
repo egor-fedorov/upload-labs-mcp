@@ -25,7 +25,7 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
    uv pip install .
    ```
 
-   For a downloaded release, use `uv pip install /path/to/upload_labs_mcp-0.3.0-py3-none-any.whl` in place of `uv pip install .`.
+   For a downloaded release, use `uv pip install /path/to/upload_labs_mcp-0.4.0-py3-none-any.whl` in place of `uv pip install .`.
 
 5. Register the server with Codex, then open a new session.
 
@@ -43,11 +43,14 @@ Use `get_graph(categories=["hacking"])` to inspect the hacking subsystem. Call `
 | --- | --- |
 | `list_groups()` | `categories` lists each category ID and its live `node_count`, including zero. `node_groups` lists frame IDs and display names. |
 | `get_graph(categories=["hacking", "research"])` | Nodes in either category and connections whose endpoints both belong to the selection. Isolated nodes are included. |
+| `get_graph(categories=["hacking"], include_ports=True)` | Each selected node's pause state and full port details in a single game frame. Use this to inspect an entire subsystem without looking up every node separately. |
 | `get_graph(group_ids=["…"], categories=["hacking"])` | Hacking nodes inside the specified frames. Pass just `group_ids` for all their members. Overlapping frames contribute each node once. |
 | `get_graph(categories=["hacking"], include_neighbors=True)` | Also includes directly connected suppliers and consumers outside the selection. Their IDs appear in `external_node_ids`. |
 | `get_graph()` | The full desktop. Each node has an `id`, display `name`, `type` and `category`. Each connection runs from an output (`from`) to an input (`to`). Both endpoints contain a `node_id` and a `port_id`. |
 | `get_node(node_id)` | One node's ports, resources, upstream `source`, downstream `targets`, and raw in-game `count`, `production` and `required`. An unavailable measurement is `null`. |
 | `get_status()` | `offline`, `loading` or `ready`, plus game, mod and Python server versions. `supports_graph_filters` is `true` on a compatible mod, `false` on a legacy mod, and `null` while offline. An offline `reason` of `disabled` comes from saved preferences. `not_listening` means the TCP connection was refused. |
+
+Port details include the resource, current count, production, required amount, and connected source and target IDs. Measurements use the game's raw values. A zero is a measured value and `null` means the measurement is unavailable. Port endpoints can refer to nodes outside your selection. Include `include_neighbors=True` to resolve their names and types in the same response. To check compatibility, look for `supports_graph_ports: true` in `get_status()`.
 
 The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
 

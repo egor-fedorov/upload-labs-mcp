@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 — 2026-11-30
+
+- Pass `include_ports=True` with categories or Node Group IDs to read all selected nodes' port measurements, resources, connections and pause states in one game snapshot. Immediate external neighbors retain their compact summaries.
+- Update both packages and restart the game and the MCP client for detailed group queries. Check `supports_graph_ports` in `get_status()`. With an older mod, use `get_node` for individual nodes.
+
 ## 0.3.0 — 2026-11-30
 
 - The mod ID is now `EgorFedorov-UploadLabsMCP`. When upgrading a manual installation, remove `Egorf-UploadLabsMCP.zip` from the game’s `mods` directory before installing `EgorFedorov-UploadLabsMCP.zip`. Your saved MCP settings carry over.

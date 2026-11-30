@@ -57,6 +57,11 @@ async def request(method: str, **params: object) -> dict[str, Any]:
         raise BridgeError("Unexpected bridge protocol. Check the mod version and port.")
     error = reply.get("error")
     if isinstance(error, dict):
+        if error.get("code") == "unknown_method" and method == "get_detailed_graph":
+            raise BridgeError(
+                "upgrade_required: Install Upload Labs MCP mod 0.4.0 or later and restart "
+                "the game for graph port details. Use get_node for individual nodes."
+            )
         if error.get("code") == "unknown_method" and method in {
             "list_groups",
             "get_filtered_graph",
@@ -81,6 +86,7 @@ async def get_status() -> dict[str, Any]:
     return {
         "server_version": SERVER_VERSION,
         "mod_version": None,
+        "supports_graph_ports": None if result["status"] == "offline" else False,
         "supports_graph_filters": None if result["status"] == "offline" else False,
         **result,
     }
@@ -97,6 +103,7 @@ async def get_graph(
     categories: list[str] | None = None,
     group_ids: list[str] | None = None,
     include_neighbors: bool = False,
+    include_ports: bool = False,
 ) -> dict[str, Any]:
     """Read nodes and directed port connections for a category or player group.
 
@@ -105,16 +112,19 @@ async def get_graph(
     and outgoing cross-group connections, enable include_neighbors. external_node_ids
     identifies those extra nodes. This option requires a selector. Call get_graph()
     for the whole desktop.
+
+    Set include_ports=True with a selector to read pause state, port resources,
+    source/targets and count/production/required for all selected nodes in one
+    snapshot. External neighbors stay summaries. A null measurement is unavailable.
     """
     selectors = {
         key: value
         for key, value in (("categories", categories), ("group_ids", group_ids))
         if value is not None
     }
-    if selectors or include_neighbors:
-        return await request(
-            "get_filtered_graph", **selectors, include_neighbors=include_neighbors
-        )
+    if selectors or include_neighbors or include_ports:
+        method = "get_detailed_graph" if include_ports else "get_filtered_graph"
+        return await request(method, **selectors, include_neighbors=include_neighbors)
     return await request("get_graph")
 
 
