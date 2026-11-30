@@ -51,7 +51,7 @@ func _initialize() -> void:
 	root.add_child(data)
 	globals.name = "Globals"
 	root.add_child(globals)
-	root.add_child(preload("res://mods-unpacked/Egorf-UploadLabsMCP/mod_main.gd").new())
+	root.add_child(preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/mod_main.gd").new())
 	var parent: Node = root
 	for part in ["Settings", "TabContainer", "Preferences", "MarginContainer"]:
 		var child := Control.new()

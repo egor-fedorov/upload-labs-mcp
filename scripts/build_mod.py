@@ -4,7 +4,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD = Path("mods-unpacked/Egorf-UploadLabsMCP")
+MOD = Path("mods-unpacked/EgorFedorov-UploadLabsMCP")
 
 
 def main() -> None:

@@ -1,6 +1,6 @@
 {
   "name": "UploadLabsMCP",
-  "namespace": "Egorf",
+  "namespace": "EgorFedorov",
   "version_number": "0.3.0",
   "description": "Read the current desktop graph from a local MCP client.",
   "website_url": "",

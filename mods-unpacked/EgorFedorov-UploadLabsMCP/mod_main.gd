@@ -1,8 +1,8 @@
 extends Node
 
-const MOD_MANIFEST := "res://mods-unpacked/Egorf-UploadLabsMCP/manifest.json"
-const Graph := preload("res://mods-unpacked/Egorf-UploadLabsMCP/graph.gd")
-const SettingsPanel := preload("res://mods-unpacked/Egorf-UploadLabsMCP/settings_panel.tscn")
+const MOD_MANIFEST := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
+const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
+const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.tscn")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
 const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
 const PROTOCOL := "upload-labs/1"

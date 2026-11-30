@@ -14,7 +14,7 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
    python3 scripts/build_mod.py
    ```
 
-2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `Egorf-UploadLabsMCP.zip` (under `dist/` for a source build) into it as a ZIP. Start or restart the game.
+2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `EgorFedorov-UploadLabsMCP.zip` (under `dist/` for a source build) into it as a ZIP. Start or restart the game.
 
 3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation and on the first upgrade from 0.1.0.
 

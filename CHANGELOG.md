@@ -2,6 +2,7 @@
 
 ## 0.3.0 — 2026-11-30
 
+- The mod ID is now `EgorFedorov-UploadLabsMCP`. When upgrading a manual installation, remove `Egorf-UploadLabsMCP.zip` from the game’s `mods` directory before installing `EgorFedorov-UploadLabsMCP.zip`. Your saved MCP settings carry over.
 - Request individual categories such as `hacking` or inspect named Node Groups by ID. Use `list_groups` to discover category counts and frame IDs. Add `include_neighbors=True` to see the immediate suppliers and consumers outside a selection.
 - `get_status` reports component versions, filter support and the reason the game bridge is offline.
 - Install the 0.3.0 mod ZIP and Python wheel, restart the game and reconnect the MCP client. Existing preferences carry over. The 0.3.0 Python server can read a full graph from a 0.2.0 mod and gives an upgrade hint on filtered queries.
