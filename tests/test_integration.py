@@ -8,7 +8,9 @@ import sys
 import tempfile
 import unittest
 from contextlib import contextmanager
+from importlib.metadata import version
 from pathlib import Path
+from zipfile import ZipFile
 
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -23,7 +25,11 @@ def prepare_game(project):
         'config_version=5\n[application]\nconfig/name="Upload Labs"\n'
         'config/use_custom_user_dir=true\nconfig/custom_user_dir_name="Upload Labs"\n'
     )
-    shutil.copytree(ROOT / "mods-unpacked", project / "mods-unpacked")
+    if archive := os.environ.get("UPLOAD_LABS_TEST_MOD_ZIP"):
+        with ZipFile(archive) as mod:
+            mod.extractall(project)
+    else:
+        shutil.copytree(ROOT / "mods-unpacked", project / "mods-unpacked")
     shutil.copy(ROOT / "tests/desktop.gd", project)
     steamapps = project / "Steam/steamapps"
     steamapps.mkdir(parents=True)
@@ -45,8 +51,7 @@ def client_for(project, port):
     return Client(
         stdio_client(
             StdioServerParameters(
-                command=sys.executable,
-                args=["-m", "upload_labs_mcp.server"],
+                command=str(Path(sys.executable).with_name("upload-labs-mcp")),
                 env={"UPLOAD_LABS_MCP_PORT": str(port), "XDG_DATA_HOME": str(project)},
             )
         )
@@ -102,7 +107,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
             async with client_for(project, port) as client:
                 tools = (await client.list_tools()).tools
                 self.assertEqual(
-                    {t.name for t in tools}, {"get_status", "get_graph", "get_node"}
+                    {t.name for t in tools}, {"get_status", "get_graph", "get_node", "list_groups"}
                 )
                 self.assertTrue(all(t.annotations.read_only_hint for t in tools))
 
@@ -118,7 +123,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         await asyncio.sleep(0.05)
                     self.fail((project / "godot.log").read_text())
 
-                self.assertEqual((await read("get_status"))["status"], "offline")
+                self.assertEqual((await read("get_status"))["reason"], "not_listening")
                 with run_game(project, port):
                     await stage(project, "on")
                     await wait_for_mod()
@@ -183,6 +188,77 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     await stage(project, "empty")
                     self.assertEqual((await read("get_graph"))["nodes"], [])
 
+    async def test_graph_filters(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        async with client_for(project, port) as client:
+
+            async def read(name, **params):
+                reply = await client.call_tool(name, params)
+                self.assertFalse(reply.is_error, reply.content)
+                return reply.structured_content
+
+            async def graph_names(expected, **params):
+                graph = await read("get_graph", **params)
+                self.assertCountEqual([n["name"] for n in graph["nodes"]], expected)
+                return graph
+
+            with run_game(project, port):
+                await stage(project, "on")
+                await stage(project, "empty")
+                await stage(project, "scopes")
+                status = await read("get_status")
+                self.assertTrue(status["supports_graph_filters"])
+                self.assertEqual(status["server_version"], version("upload-labs-mcp"))
+                self.assertEqual(status["mod_version"], status["server_version"])
+                groups = await read("list_groups")
+                counts = {c["id"]: c["node_count"] for c in groups["categories"]}
+                self.assertEqual(counts, {
+                    "network": 1, "hacking": 2, "research": 1, "mod_power": 1,
+                    "uncategorized": 1, "factory": 0, "utility": 2,
+                })
+                a, b = groups["node_groups"]
+                self.assertEqual(a["name"], b["name"])
+                self.assertNotEqual(a["id"], b["id"])
+
+                hacking = ["Hack", "Isolated"]
+                internal = await graph_names(hacking, categories=["hacking"])
+                self.assertEqual(internal["connections"], [])
+                expanded = await graph_names(
+                    [*hacking, "Network", "Research"],
+                    categories=["hacking"], include_neighbors=True,
+                )
+                ids = {n["name"]: n["id"] for n in expanded["nodes"]}
+                self.assertCountEqual(expanded["external_node_ids"], [ids["Network"], ids["Research"]])
+                edges = [
+                    {"from": {"node_id": ids[left], "port_id": "out"},
+                     "to": {"node_id": ids[right], "port_id": "in"}}
+                    for left, right in [("Network", "Hack"), ("Hack", "Research")]
+                ]
+                self.assertCountEqual(expanded["connections"], edges)
+                combined = await graph_names([*hacking, "Research"], categories=["hacking", "research"])
+                self.assertEqual(combined["connections"], [edges[1]])
+                await graph_names([], categories=["factory"])
+                await graph_names(["Unknown"], categories=["uncategorized"])
+                await graph_names(["Modded"], categories=["mod_power"])
+                await graph_names(["Network", "Hack"], group_ids=[a["id"]])
+                await graph_names(hacking, group_ids=[a["id"], b["id"]], categories=["hacking"])
+                await stage(project, "move")
+                await graph_names([], group_ids=[a["id"]], categories=["hacking"])
+                await stage(project, "delete_frame")
+                for params, code in [
+                    ({"group_ids": [a["id"]]}, "group_not_found"),
+                    ({"categories": ["typo"]}, "unknown_category"),
+                    ({"categories": []}, "bad_request"),
+                    ({"group_ids": []}, "bad_request"),
+                    ({"include_neighbors": True}, "bad_request"),
+                ]:
+                    error = await client.call_tool("get_graph", params)
+                    self.assertTrue(error.is_error)
+                    self.assertIn(code, error.content[0].text)
+                    self.assertIn("list_groups", error.content[0].text)
+
     async def test_preferences(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)
@@ -238,7 +314,10 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 finally:
                     writer.close()
                     await writer.wait_closed()
-                self.assertEqual(await status(), "offline")
+                offline = (await client.call_tool("get_status")).structured_content
+                self.assertEqual(offline["status"], "offline")
+                self.assertEqual(offline["reason"], "disabled")
+                self.assertIsNone(offline["supports_graph_filters"])
                 self.assertEqual(
                     (await stage(project, f"apply {initial_port}"))["error"], ""
                 )
@@ -251,3 +330,39 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     saved, {"enabled": False, "port": str(initial_port), "error": ""}
                 )
                 self.assertEqual(await status(), "offline")
+
+
+class LegacyBridge(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_mod_never_serves_a_full_graph_for_a_filter(self):
+        methods = []
+
+        async def respond(reader, writer):
+            try:
+                method = json.loads(await reader.readline())["method"]
+                methods.append(method)
+                if method == "get_status":
+                    reply = {"result": {"status": "ready", "game_version": "3.0.16"}}
+                elif method == "get_graph":
+                    reply = {"result": {"nodes": [], "connections": []}}
+                else:
+                    reply = {"error": {"code": "unknown_method", "message": "Unknown bridge method."}}
+                reply["protocol"] = "upload-labs/1"
+                writer.write(json.dumps(reply).encode() + b"\n")
+                await writer.drain()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        server = await asyncio.start_server(respond, "127.0.0.1", 0)
+        async with server, client_for(project, server.sockets[0].getsockname()[1]) as client:
+            status = (await client.call_tool("get_status")).structured_content
+            self.assertIsNone(status["mod_version"])
+            self.assertFalse(status["supports_graph_filters"])
+            self.assertFalse((await client.call_tool("get_graph")).is_error)
+            for name, args in [("list_groups", {}), ("get_graph", {"categories": ["hacking"]})]:
+                error = await client.call_tool(name, args)
+                self.assertTrue(error.is_error)
+                self.assertIn("upgrade_required", error.content[0].text)
+        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph"])

@@ -3,6 +3,7 @@
 import asyncio
 import json
 from contextlib import suppress
+from importlib.metadata import version
 from typing import Any
 
 from mcp import types
@@ -17,10 +18,11 @@ READ_ONLY = types.ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, openWorldHint=False
 )
 
-mcp = MCPServer("Upload Labs", version="0.2.0")
+SERVER_VERSION = version("upload-labs-mcp")
+mcp = MCPServer("Upload Labs", version=SERVER_VERSION)
 
 
-async def request(method: str, **params: str) -> dict[str, Any]:
+async def request(method: str, **params: object) -> dict[str, Any]:
     port = game_port()
     payload = {"protocol": PROTOCOL, "method": method, **params}
     try:
@@ -37,7 +39,9 @@ async def request(method: str, **params: str) -> dict[str, Any]:
                 with suppress(ConnectionError):
                     await writer.wait_closed()
     except ConnectionRefusedError as exc:
-        raise GameOffline(f"No Upload Labs mod listening on 127.0.0.1:{port}.") from exc
+        raise GameOffline(
+            "not_listening", f"No Upload Labs mod listening on 127.0.0.1:{port}."
+        ) from exc
     except TimeoutError as exc:
         raise BridgeError("Upload Labs did not respond before the timeout.") from exc
     except asyncio.LimitOverrunError as exc:
@@ -53,6 +57,14 @@ async def request(method: str, **params: str) -> dict[str, Any]:
         raise BridgeError("Unexpected bridge protocol. Check the mod version and port.")
     error = reply.get("error")
     if isinstance(error, dict):
+        if error.get("code") == "unknown_method" and method in {
+            "list_groups",
+            "get_filtered_graph",
+        }:
+            raise BridgeError(
+                "upgrade_required: Install Upload Labs MCP mod 0.3.0 or later "
+                "and restart the game to use graph filters."
+            )
         raise BridgeError(f"{error.get('code')}: {error.get('message')}")
     if not isinstance(reply.get("result"), dict):
         raise BridgeError("Missing result in the game bridge response.")
@@ -61,19 +73,48 @@ async def request(method: str, **params: str) -> dict[str, Any]:
 
 @mcp.tool(annotations=READ_ONLY)
 async def get_status() -> dict[str, Any]:
-    """Check whether the local game is offline, loading its desktop, or ready to inspect."""
+    """Report availability, offline reason, component versions and graph filter support."""
     try:
-        return await request("get_status")
-    except GameOffline:
-        return {"status": "offline", "game_version": None}
+        result = await request("get_status")
+    except GameOffline as exc:
+        result = {"status": "offline", "game_version": None, "reason": exc.reason}
+    return {
+        "server_version": SERVER_VERSION,
+        "mod_version": None,
+        "supports_graph_filters": None if result["status"] == "offline" else False,
+        **result,
+    }
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def get_graph() -> dict[str, Any]:
-    """Read every desktop node and directed connection (output port to input port).
+async def list_groups() -> dict[str, Any]:
+    """Discover category IDs with live node counts and player Node Group IDs and names."""
+    return await request("list_groups")
 
-    Node IDs identify live instances. Follow up with get_node for resource measurements.
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_graph(
+    categories: list[str] | None = None,
+    group_ids: list[str] | None = None,
+    include_neighbors: bool = False,
+) -> dict[str, Any]:
+    """Read nodes and directed port connections for a category or player group.
+
+    For a subsystem, pass categories such as ["hacking"]. Discover IDs with list_groups.
+    Each list selects a union. Passing both selects the intersection. To see incoming
+    and outgoing cross-group connections, enable include_neighbors. external_node_ids
+    identifies those extra nodes. This option requires a selector. Call get_graph()
+    for the whole desktop.
     """
+    selectors = {
+        key: value
+        for key, value in (("categories", categories), ("group_ids", group_ids))
+        if value is not None
+    }
+    if selectors or include_neighbors:
+        return await request(
+            "get_filtered_graph", **selectors, include_neighbors=include_neighbors
+        )
     return await request("get_graph")
 
 

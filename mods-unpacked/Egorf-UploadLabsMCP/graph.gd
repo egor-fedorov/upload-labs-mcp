@@ -14,27 +14,136 @@ static func active_windows(tree: SceneTree) -> Node:
 	return windows
 
 
-static func snapshot(windows: Node) -> Dictionary:
-	var nodes := []
-	var connections := []
+static func registry(windows: Node) -> Dictionary:
+	var data := windows.get_node_or_null("/root/Data")
+	var entries = data.get("windows") if data != null else null
+	return entries if entries is Dictionary else {}
+
+
+static func _category(entry: Variant) -> String:
+	if entry is Dictionary:
+		var value = entry.get("category")
+		if (value is String or value is StringName) and not str(value).is_empty():
+			return str(value)
+	return "uncategorized"
+
+
+static func _category_counts(entries: Dictionary) -> Dictionary:
+	var counts := {"uncategorized": 0}
+	for entry in entries.values():
+		counts[_category(entry)] = 0
+	return counts
+
+
+static func _is_frame(window: Node) -> bool:
+	return window.get("window") == "group" and window.has_method("get_selection")
+
+
+static func list_groups(windows: Node, entries: Dictionary) -> Dictionary:
+	var counts := _category_counts(entries)
+	var frames := []
 	for window in windows.get_children():
 		if window.is_queued_for_deletion():
 			continue
-		nodes.append(_summary(window))
+		var category := _category(entries.get(_window_type(window)))
+		counts[category] += 1
+		if _is_frame(window):
+			frames.append({"id": str(window.get_instance_id()), "name": _display_name(window)})
+	var categories := []
+	var ids := counts.keys()
+	ids.sort()
+	for id in ids:
+		categories.append({"id": id, "node_count": counts[id]})
+	return {"categories": categories, "node_groups": frames}
+
+
+static func _filter_error(code: String, message: String) -> Dictionary:
+	return {"error": {"code": code, "message": message + " Use list_groups() for available IDs."}}
+
+
+static func filtered_graph(windows: Node, entries: Dictionary, request: Dictionary) -> Dictionary:
+	var neighbors = request.get("include_neighbors", false)
+	if not neighbors is bool or not (request.has("categories") or request.has("group_ids")):
+		return _filter_error("bad_request", "Expected a graph selector and a boolean include_neighbors.")
+	for key in ["categories", "group_ids"]:
+		if not request.has(key):
+			continue
+		var values = request[key]
+		if not values is Array or values.is_empty():
+			return _filter_error("bad_request", "%s must be a nonempty array." % key)
+		for value in values:
+			if not value is String or value.is_empty():
+				return _filter_error("bad_request", "%s must contain nonempty strings." % key)
+
+	var categories: Array = request.get("categories", [])
+	var known := _category_counts(entries)
+	for category in categories:
+		if not known.has(category):
+			return _filter_error("unknown_category", "Unknown category '%s'." % category)
+
+	var members := {}
+	var group_ids: Array = request.get("group_ids", [])
+	if not group_ids.is_empty():
+		var frames := {}
+		for window in windows.get_children():
+			if not window.is_queued_for_deletion() and _is_frame(window):
+				frames[str(window.get_instance_id())] = window
+		for id in group_ids:
+			if not frames.has(id):
+				return _filter_error("group_not_found", "Node Group '%s' is unavailable." % id)
+			var frame: Node = frames[id]
+			for member in frame.get_selection():
+				# The game selects the frame itself when moving it with its contents.
+				if member != frame:
+					members[member] = true
+
+	var selected := {}
+	for window in windows.get_children():
+		if window.is_queued_for_deletion() or (not group_ids.is_empty() and not members.has(window)):
+			continue
+		if categories.is_empty() or _category(entries.get(_window_type(window))) in categories:
+			selected[str(window.get_instance_id())] = window
+	return {"result": snapshot(windows, entries, selected, neighbors)}
+
+
+static func snapshot(windows: Node, entries: Dictionary, selection: Variant = null, include_neighbors := false) -> Dictionary:
+	var nodes := []
+	var connections := []
+	var external := {}
+	var candidates: Array = windows.get_children() if selection == null else selection.values()
+	for window in candidates:
+		if window.is_queued_for_deletion():
+			continue
+		nodes.append(_summary(window, entries))
 		for port in _ports(window):
 			if not is_instance_valid(port) or port.is_queued_for_deletion():
 				continue
-			var source := _endpoint(window, port)
+			var endpoint := _endpoint(window, port)
 			for target in _targets(port, windows):
-				connections.append({"from": source, "to": target})
-	return {"nodes": nodes, "connections": connections}
+				if selection != null and not selection.has(target.node_id):
+					if not include_neighbors:
+						continue
+					external[target.node_id] = true
+				connections.append({"from": endpoint, "to": target})
+			if include_neighbors:
+				# Selected sources were already covered by their outgoing connections.
+				var source = _neighbor(port.get("input"), windows)
+				if source != null and not selection.has(source.node_id):
+					external[source.node_id] = true
+					connections.append({"from": source, "to": endpoint})
+	for id in external:
+		nodes.append(_summary(instance_from_id(int(id)), entries))
+	var result := {"nodes": nodes, "connections": connections}
+	if include_neighbors:
+		result["external_node_ids"] = external.keys()
+	return result
 
 
 static func find_node(windows: Node, node_id: String) -> Dictionary:
 	for window in windows.get_children():
 		if str(window.get_instance_id()) != node_id or window.is_queued_for_deletion():
 			continue
-		var result := _summary(window)
+		var result := _summary(window, registry(windows))
 		var ports := []
 		for port in _ports(window):
 			if not is_instance_valid(port) or port.is_queued_for_deletion():
@@ -57,13 +166,26 @@ static func find_node(windows: Node, node_id: String) -> Dictionary:
 	return {}
 
 
-static func _summary(window: Node) -> Dictionary:
+static func _display_name(window: Node) -> String:
+	if _is_frame(window):
+		var custom = window.get("custom_name")
+		if custom is String and not custom.is_empty():
+			return custom
 	var title := window.get_node_or_null("TitlePanel/TitleContainer/Title") as Label
-	var display_name := window.tr(title.text) if title and not title.text.is_empty() else str(window.name)
+	return window.tr(title.text) if title and not title.text.is_empty() else str(window.name)
+
+
+static func _window_type(window: Node) -> String:
 	var kind = window.get("window")
 	if kind == null or kind == "":
-		kind = window.scene_file_path.get_file().get_basename().trim_prefix("window_")
-	return {"id": str(window.get_instance_id()), "name": display_name, "type": kind}
+		return window.scene_file_path.get_file().get_basename().trim_prefix("window_")
+	return str(kind)
+
+
+static func _summary(window: Node, entries: Dictionary) -> Dictionary:
+	var kind := _window_type(window)
+	return {"id": str(window.get_instance_id()), "name": _display_name(window),
+		"type": kind, "category": _category(entries.get(kind))}
 
 
 static func _ports(window: Node) -> Array:

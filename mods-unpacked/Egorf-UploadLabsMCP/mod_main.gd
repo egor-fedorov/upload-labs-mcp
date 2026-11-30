@@ -1,5 +1,6 @@
 extends Node
 
+const MOD_MANIFEST := "res://mods-unpacked/Egorf-UploadLabsMCP/manifest.json"
 const Graph := preload("res://mods-unpacked/Egorf-UploadLabsMCP/graph.gd")
 const SettingsPanel := preload("res://mods-unpacked/Egorf-UploadLabsMCP/settings_panel.tscn")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
@@ -21,6 +22,7 @@ class Client:
 	func _init(connection: StreamPeerTCP) -> void:
 		peer = connection
 
+var mod_version: String
 var listener := TCPServer.new()
 var clients: Array[Client] = []
 
@@ -30,6 +32,7 @@ var startup_error := ""
 
 
 func _ready() -> void:
+	mod_version = JSON.parse_string(FileAccess.get_file_as_string(MOD_MANIFEST))["version_number"]
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(false)
 	get_tree().node_added.connect(_on_node_added)
@@ -222,13 +225,19 @@ func _dispatch(line: String) -> Dictionary:
 		"get_status":
 			return {"result": {
 				"status": "loading" if windows == null else "ready",
+				"mod_version": mod_version,
+				"supports_graph_filters": true,
 				"game_version": ProjectSettings.get_setting("application/config/version", ""),
 			}}
-		"get_graph", "get_node":
+		"get_graph", "get_node", "list_groups", "get_filtered_graph":
 			if windows == null:
 				return _error("scene_loading", "The game desktop is not ready yet.")
 			if request.method == "get_graph":
-				return {"result": Graph.snapshot(windows)}
+				return {"result": Graph.snapshot(windows, Graph.registry(windows))}
+			if request.method == "list_groups":
+				return {"result": Graph.list_groups(windows, Graph.registry(windows))}
+			if request.method == "get_filtered_graph":
+				return Graph.filtered_graph(windows, Graph.registry(windows), request)
 			var node_id = request.get("node_id")
 			if not node_id is String or node_id.is_empty():
 				return _error("bad_request", "Expected a node_id from get_graph.")

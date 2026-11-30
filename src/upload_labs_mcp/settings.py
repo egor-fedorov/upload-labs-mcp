@@ -5,6 +5,8 @@ import os
 import re
 from pathlib import Path
 
+from mcp.server.mcpserver.exceptions import ToolError
+
 APP_ID = "3606890"
 DEFAULT_PORT = 37689
 SETTINGS = Path(
@@ -12,12 +14,16 @@ SETTINGS = Path(
 )
 
 
-class BridgeError(Exception):
+class BridgeError(ToolError):
     """An actionable error which MCP reports to the calling client."""
 
 
 class GameOffline(BridgeError):
     """The bridge is disabled or no mod is listening."""
+
+    def __init__(self, reason: str, message: str) -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 def _settings_file() -> Path | None:
@@ -65,7 +71,7 @@ def game_port() -> int:
                 raise ValueError
             if not settings["enabled"]:
                 raise GameOffline(
-                    "The MCP server is disabled in Upload Labs preferences."
+                    "disabled", "The MCP server is disabled in Upload Labs preferences."
                 )
             return port
     except (OSError, ValueError) as exc:

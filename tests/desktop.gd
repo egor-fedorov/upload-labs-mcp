@@ -7,10 +7,27 @@ class GameGlobals extends Node:
 class Desktop extends Node:
 	var windows := Node.new()
 
-class GameWindow extends Node:
+class GameData extends Node:
+	var windows := {
+		"uplink": {"category": "network"}, "payload": {"category": "hacking"},
+		"lab": {"category": "research"}, "reactor": {"category": &"mod_power"},
+		"group": {"category": "utility"}, "unused": {"category": "factory"},
+	}
+
+class GameWindow extends Control:
 	var window := "fixture"
 	var containers := []
 	var paused := false
+
+class Frame extends GameWindow:
+	var custom_name := "Production"
+
+	func get_selection() -> Array:
+		var members := [self]
+		for candidate in get_parent().get_children():
+			if candidate != self and get_rect().encloses(candidate.get_rect()):
+				members.append(candidate)
+		return members
 
 class Port extends Node:
 	var id: String
@@ -29,6 +46,9 @@ var right: Port
 
 
 func _initialize() -> void:
+	var data := GameData.new()
+	data.name = "Data"
+	root.add_child(data)
 	globals.name = "Globals"
 	root.add_child(globals)
 	root.add_child(preload("res://mods-unpacked/Egorf-UploadLabsMCP/mod_main.gd").new())
@@ -71,6 +91,12 @@ func _process(_delta: float) -> bool:
 			source.outputs.assign([left, right])
 			left.input = source
 			right.input = source
+		"scopes":
+			_make_scopes()
+		"move":
+			windows.get_node("Hack").position.x = 250
+		"delete_frame":
+			windows.get_node("FrameA").queue_free()
 		"disconnect":
 			source.outputs.erase(right)
 			right.input = null
@@ -97,11 +123,49 @@ func _process(_delta: float) -> bool:
 func _add_port(node_name: String, port_id: String, direction: String) -> Port:
 	var window := GameWindow.new()
 	window.name = node_name
+	windows.add_child(window)
+	return _attach_port(window, port_id, direction)
+
+
+func _attach_port(window: GameWindow, port_id: String, direction: String) -> Port:
 	var port := Port.new()
 	port.id = port_id
 	port.name = direction
 	port.add_to_group(direction)
 	window.add_child(port)
 	window.containers.append(port)
-	windows.add_child(window)
 	return port
+
+
+func _make_scopes() -> void:
+	var network := _add_port("Network", "out", "output")
+	var hack_in := _add_port("Hack", "in", "input")
+	var hack_out := _attach_port(hack_in.get_parent(), "out", "output")
+	var research := _add_port("Research", "in", "input")
+	network.outputs.append(hack_in)
+	hack_in.input = network
+	hack_out.outputs.append(research)
+	research.input = hack_out
+	var modded := _add_port("Modded", "in", "input")
+	var research_out := _attach_port(research.get_parent(), "out", "output")
+	research_out.outputs.append(modded)
+	modded.input = research_out
+	_add_port("Isolated", "out", "output")
+	_add_port("Unknown", "in", "input")
+
+	var layout := {
+		"Network": ["uplink", 10], "Hack": ["payload", 55], "Research": ["lab", 150],
+		"Isolated": ["payload", 180], "Unknown": ["unknown", 240], "Modded": ["reactor", 260],
+	}
+	for key in layout:
+		var window: GameWindow = windows.get_node(NodePath(key))
+		window.window = layout[key][0]
+		window.position.x = layout[key][1]
+		window.size = Vector2(5, 5)
+	for key in ["FrameA", "FrameB"]:
+		var frame := Frame.new()
+		frame.window = "group"
+		frame.name = key
+		frame.position.x = 0 if key == "FrameA" else 40
+		frame.size = Vector2(100 if key == "FrameA" else 160, 30)
+		windows.add_child(frame)
