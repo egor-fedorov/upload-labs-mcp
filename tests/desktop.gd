@@ -3,11 +3,21 @@ extends SceneTree
 
 class GameGlobals extends Node:
 	var desktop: Node
+	var stats := {"elapsed_time": 0.0}
+
+class GameSignals extends Node:
+	signal tick
+	signal reboot
+	signal desktop_ready
+
+class GameAttributes extends Node:
+	var tick_speed := 0.05
 
 class Desktop extends Node:
 	var windows := Node.new()
 
 class GameData extends Node:
+	var resources := {"text": {"type": 0, "print_type": 0, "suffix": "", "name": "Text"}}
 	var windows := {
 		"uplink": {"category": "network"}, "payload": {"category": "hacking"},
 		"lab": {"category": "research"}, "reactor": {"category": &"mod_power"},
@@ -17,7 +27,7 @@ class GameData extends Node:
 class GameWindow extends Control:
 	var window := "fixture"
 	var containers := []
-	var paused := false
+	var paused: Variant = false
 
 class Frame extends GameWindow:
 	var custom_name := "Production"
@@ -25,18 +35,28 @@ class Frame extends GameWindow:
 	func get_selection() -> Array:
 		var members := [self]
 		for candidate in get_parent().get_children():
-			if candidate != self and get_rect().encloses(candidate.get_rect()):
+			if candidate != self and get_rect().grow(20).encloses(candidate.get_rect()):
 				members.append(candidate)
 		return members
 
 class Port extends Node:
 	var id: String
 	var resource := "text"
-	var input: Node
+	var input: Variant
 	var outputs := []
 	var count := 0.0
 	var production := 2.5
 	# Some game objects do not expose a required amount.
+
+class RecipePort extends Node:
+	var id := "material"
+	var resource := "text"
+	var input: Node
+	var outputs := []
+	var transfer := []
+	var count: Variant = 0
+	var production: Variant = null
+	var required := 2.0
 
 var bridge := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/mod_main.gd").new()
 var settings_container := VBoxContainer.new()
@@ -44,9 +64,27 @@ var globals := GameGlobals.new()
 var windows: Node
 var source: Port
 var right: Port
+var tick_main: Node
+var tick_signals := GameSignals.new()
 
 
 func _initialize() -> void:
+	ProjectSettings.set_setting("application/config/version", "3.0.16")
+	var attributes := GameAttributes.new()
+	attributes.name = "Attributes"
+	root.add_child(attributes)
+	tick_signals.name = "Signals"
+	root.add_child(tick_signals)
+	tick_main = preload("res://main.gd").new()
+	tick_main.name = "Main"
+	root.add_child(tick_main)
+	var timer := Timer.new()
+	timer.name = "SecTimer"
+	timer.process_callback = Timer.TIMER_PROCESS_PHYSICS
+	timer.wait_time = 0.05
+	timer.autostart = true
+	tick_main.add_child(timer)
+	timer.timeout.connect(tick_main._on_sec_timer_timeout)
 	var data := GameData.new()
 	data.name = "Data"
 	root.add_child(data)
@@ -78,6 +116,61 @@ func _process(_delta: float) -> bool:
 			pass
 		"empty":
 			make_desktop()
+		"tick_pair":
+			source = _add_port("FirstWriter", "a", "output")
+			right = _add_port("LastWriter", "b", "input")
+			tick_signals.tick.connect(_write_first)
+			tick_signals.tick.connect(_write_last)
+		"deferred_writer":
+			tick_signals.tick.connect(_deferred_writer, Object.CONNECT_DEFERRED)
+		"timer_off":
+			tick_main.get_node("SecTimer").stop()
+		"recipe":
+			var machine := preload("res://scenes/windows/window_processor.gd").new()
+			machine.name = "Processor"
+			windows.add_child(machine)
+			machine.component = preload("res://scripts/component.gd").new()
+			machine.add_child(machine.component)
+			var crafter := preload("res://scenes/windows/window_process.gd").new()
+			crafter.name = "Crafter"
+			windows.add_child(crafter)
+			crafter.process = preload("res://scripts/process.gd").new()
+			crafter.add_child(crafter.process)
+			var material := RecipePort.new()
+			material.name = "Material"
+			material.add_to_group("input")
+			crafter.add_child(material)
+			crafter.process.resources.append(material)
+			crafter.containers.append(material)
+		"rare_numbers":
+			var material = windows.get_node("Crafter/Material")
+			material.count = 9007199254740993
+			material.production = INF
+		"invalid_ports":
+			windows.get_node("Crafter").containers.append("unexpected")
+		"invalid_paused":
+			source.get_parent().paused = Resource.new()
+		"invalid_input":
+			right.input = Resource.new()
+		"invalid_output":
+			source.outputs.append(Resource.new())
+		"undeclared_output":
+			var other := Node.new()
+			right.get_parent().add_child(other)
+			source.outputs.append(other)
+		"repeated_endpoint":
+			var hub := _add_port("Hub", "out", "output")
+			hub.id = "x".repeat(81920)
+			for i in range(128):
+				var leaf := _add_port("Leaf%d" % i, "in", "input")
+				hub.outputs.append(leaf)
+				leaf.input = hub
+		"shorter_endpoint":
+			windows.get_node("Hub").containers[0].id = "猫".repeat(12000)
+		"reboot":
+			tick_signals.reboot.emit()
+		"desktop_ready":
+			tick_signals.desktop_ready.emit()
 		"ring":
 			make_ring(1000)
 		"hub":
@@ -131,6 +224,18 @@ func _process(_delta: float) -> bool:
 	result.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
 	return false
+
+
+func _write_first() -> void:
+	source.count = tick_main.revision
+
+
+func _write_last() -> void:
+	right.count = tick_main.revision
+
+
+func _deferred_writer() -> void:
+	pass
 
 
 func _add_port(node_name: String, port_id: String, direction: String) -> Port:

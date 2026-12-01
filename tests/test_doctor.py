@@ -1,0 +1,146 @@
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import AsyncMock, patch
+from zipfile import ZipFile
+
+from upload_labs_mcp import doctor
+from upload_labs_mcp.settings import DEFAULT_PORT, FILENAME, SETTINGS, resolve_connection
+
+
+def install(root, windows=True, executable=True):
+    apps = root / "steamapps"
+    game = apps / "common/Upload Labs"
+    game.mkdir(exist_ok=True, parents=True)
+    (apps / "appmanifest_3606890.acf").write_text(
+        '"AppState" { "appid" "3606890" "installdir" "Upload Labs" "buildid" "26834449" }'
+    )
+    if executable:
+        (game / ("Upload Labs.exe" if windows else "Upload Labs.x86_64")).touch()
+    return apps, game
+
+
+def save(path, enabled=True, port=51515):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"enabled": enabled, "port": port}))
+
+
+class DiscoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.data = self.home / "Data"
+        self.root = self.data / "Steam"
+        self.env = {"XDG_DATA_HOME": str(self.data)}
+
+    def resolve(self, **kwargs):
+        return resolve_connection(env=self.env, home=self.home, **kwargs)
+
+    def test_scoped_settings_and_port_precedence(self):
+        apps, _ = install(self.root)
+        stored = apps / "compatdata/3606890" / SETTINGS
+        self.assertEqual(self.resolve().port, DEFAULT_PORT)
+        self.env["UPLOAD_LABS_MCP_PORT"] = "50001"
+        self.assertEqual(self.resolve().port, 50001)
+        save(stored, False)
+        self.assertIs(self.resolve().enabled, False)
+        self.assertEqual(self.resolve().port, 51515)
+        self.env["STEAM_COMPAT_DATA_PATH"] = str(self.home / "profile")
+        save(self.home / "profile" / SETTINGS, port=50002)
+        self.assertEqual(self.resolve().port, 50002)
+        manual = self.home / "custom.json"
+        self.env["UPLOAD_LABS_MCP_SETTINGS"] = str(manual)
+        self.assertEqual(self.resolve().error.code, "invalid_config")
+        save(manual, port=50003)
+        self.assertEqual(self.resolve().port, 50003)
+        save(manual, port=50004)
+        self.assertEqual(self.resolve().port, 50004)
+        self.assertEqual(self.resolve(settings=stored).port, 51515)
+
+    def test_invalid_settings_and_port(self):
+        for port in ["0", "99999", "abc", "١", "", "7"*6000]:
+            self.env["UPLOAD_LABS_MCP_PORT"] = port
+            self.assertEqual(self.resolve().error.code, "invalid_config")
+        settings = self.home / "settings"
+        for contents in ("{", "[]", '{"enabled":true,"port":true}', '{"enabled":true,"port":3.5}'):
+            settings.write_text(contents)
+            self.assertEqual(self.resolve(settings=settings).error.stage, "settings")
+        pipe = self.home / "fifo"
+        os.mkfifo(pipe)
+        self.assertEqual(self.resolve(settings=pipe).error.code, "invalid_config")
+
+    def test_extra_library_stale_and_duplicate_installations(self):
+        apps, game = install(self.root, executable=False)
+        extra = self.home / 'Game "Library"'
+        extra_apps, _ = install(extra)
+        escaped = str(extra).replace('"', '\\"')
+        (apps / "libraryfolders.vdf").write_text(f'"libraryfolders" {{ "1" {{ "path" "{escaped}" }} }}')
+        save(extra_apps / "compatdata/3606890" / SETTINGS)
+        result = self.resolve()
+        self.assertEqual(result.port, 51515)
+        self.assertEqual(len(result.installs), 2)
+        self.assertTrue(result.issues)
+        (game / "Upload Labs.exe").touch()
+        self.assertEqual(self.resolve().error.code, "ambiguous_installation")
+        self.env["UPLOAD_LABS_MCP_STEAM_ROOT"] = str(extra)
+        self.assertEqual(self.resolve().port, 51515)
+
+    def test_native_flatpak_and_symlinked_roots(self):
+        flat = self.home / ".var/app/com.valvesoftware.Steam/data"
+        install(flat / "Steam", windows=False)
+        save(flat / "Upload Labs" / FILENAME)
+        result = self.resolve()
+        self.assertEqual(result.settings_source, "native")
+        self.assertEqual(result.settings, flat / "Upload Labs" / FILENAME)
+        self.assertEqual(result.port, 51515)
+        self.root.parent.mkdir(parents=True)
+        self.root.symlink_to(flat / "Steam")
+        self.assertEqual(self.resolve().settings, flat / "Upload Labs" / FILENAME)
+        self.root.unlink()
+        _, game = install(self.root)
+        (self.home / ".steam").mkdir()
+        (self.home / ".steam/steam").symlink_to(self.root)
+        self.assertEqual(len(self.resolve().installs), 2)
+        (game / "Upload Labs.exe").unlink()
+        self.assertEqual(self.resolve().settings_source, "native")
+
+    def test_duplicate_archives_are_identified_by_manifest(self):
+        apps, game = install(self.root)
+        for folder, mod_id in [(game / "mods", "EgorFedorov-UploadLabsMCP"),
+                               (apps / "workshop/content/3606890/123", "Egorf-UploadLabsMCP")]:
+            folder.mkdir(parents=True)
+            with ZipFile(folder / "bundle.zip", "w") as archive:
+                archive.writestr(f"mods-unpacked/{mod_id}/manifest.json", json.dumps({
+                    "name": "UploadLabsMCP", "namespace": mod_id.split("-")[0], "version_number": "0.5.0"}))
+        report = doctor._report(self.resolve(inventory=True))
+        self.assertEqual({m["source"] for m in report["installations"][0]["mods"]}, {"workshop", "manual"})
+        self.assertTrue(any("Multiple copies" in w for w in report["issues"]))
+        self.assertTrue(any("namespace" in w for w in report["issues"]))
+
+
+class DoctorHandshakeTests(unittest.IsolatedAsyncioTestCase):
+    async def test_disabled_then_selected_port(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, {"UPLOAD_LABS_MCP_STEAM_ROOT": str(root)}, clear=True))
+        settings = root / FILENAME
+        from importlib.metadata import version
+        probe = AsyncMock(return_value={"status": "ready", "mod_version": version("upload-labs-mcp"),
+                                        "game_version": "3.0.16"})
+        with patch("upload_labs_mcp.transport.request_at", probe):
+            save(settings, False)
+            disabled = await doctor.diagnose(settings)
+            self.assertEqual(disabled["code"], "disabled")
+            probe.assert_not_awaited()
+            save(settings)
+            ready = await doctor.diagnose(settings)
+            self.assertEqual(ready["code"], "ready")
+            probe.assert_awaited_once_with(51515, "get_status")
+            probe.return_value = {"status": "ready", "mod_version": "0.2.0"}
+            self.assertEqual((await doctor.diagnose(settings))["code"], "version_mismatch")
+            probe.return_value = {"status": "ready", "adapter_state": "adapter_incompatible"}
+            self.assertEqual((await doctor.diagnose(settings))["code"], "adapter_incompatible")
+            probe.return_value = {}
+            self.assertEqual((await doctor.diagnose(settings))["code"], "protocol_mismatch")
+            probe.side_effect = TimeoutError()
+            self.assertEqual((await doctor.diagnose(settings))["code"], "timeout")

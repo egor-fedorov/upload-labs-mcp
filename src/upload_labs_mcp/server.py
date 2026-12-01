@@ -1,88 +1,66 @@
 """Serve live Upload Labs data over MCP stdio."""
 
-import asyncio
-import json
-from contextlib import suppress
+from functools import wraps
+import sys
+from contextlib import asynccontextmanager
 from importlib.metadata import version
-from typing import Annotated, Any
+from typing import Annotated
 
 from mcp import types
 from mcp.server import MCPServer
 
-from .settings import BridgeError, GameOffline, game_port
+from . import contracts
+from .settings import BridgeError, GameOffline
+from .service import Analytics, register
+from .history import compact
+from .transport import request
 
-PROTOCOL = "upload-labs/1"
-TIMEOUT = 8
-MAX_REPLY = 16 * 1024 * 1024
-READ_ONLY = types.ToolAnnotations(
-    readOnlyHint=True, destructiveHint=False, openWorldHint=False
-)
+READ_ONLY = types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
 SERVER_VERSION = version("upload-labs-mcp")
-mcp = MCPServer("Upload Labs", version=SERVER_VERSION)
+
+analytics = Analytics(request)
 
 
-async def request(method: str, **params: object) -> dict[str, Any]:
-    port = game_port()
-    payload = {"protocol": PROTOCOL, "method": method, **params}
+@asynccontextmanager
+async def lifespan(app):
     try:
-        async with asyncio.timeout(TIMEOUT):
-            reader, writer = await asyncio.open_connection(
-                "127.0.0.1", port, limit=MAX_REPLY
-            )
-            try:
-                writer.write(json.dumps(payload).encode() + b"\n")
-                await writer.drain()
-                line = await reader.readuntil(b"\n")
-            finally:
-                writer.close()
-                with suppress(ConnectionError):
-                    await writer.wait_closed()
-    except ConnectionRefusedError as exc:
-        raise GameOffline(
-            "not_listening", f"No Upload Labs mod listening on 127.0.0.1:{port}."
-        ) from exc
-    except TimeoutError as exc:
-        raise BridgeError("Upload Labs did not respond before the timeout.") from exc
-    except asyncio.LimitOverrunError as exc:
-        raise BridgeError("The game response exceeds the 16 MiB limit.") from exc
-    except (OSError, asyncio.IncompleteReadError) as exc:
-        raise BridgeError("The connection to Upload Labs was interrupted.") from exc
+        yield {}
+    finally:
+        await analytics.close()
 
-    try:
-        reply = json.loads(line)
-    except (ValueError, UnicodeError) as exc:
-        raise BridgeError("The game bridge sent invalid JSON.") from exc
-    if not isinstance(reply, dict) or reply.get("protocol") != PROTOCOL:
-        raise BridgeError("Unexpected bridge protocol. Check the mod version and port.")
-    error = reply.get("error")
-    if isinstance(error, dict):
-        if error.get("code") == "unknown_method" and method == "get_graph_page":
-            raise BridgeError(
-                "upgrade_required: Install Upload Labs MCP mod 0.5.0 or later "
-                "and restart the game to read graph pages."
-            )
-        if error.get("code") == "unknown_method" and method == "get_detailed_graph":
-            raise BridgeError(
-                "upgrade_required: Install Upload Labs MCP mod 0.4.0 or later and restart "
-                "the game for graph port details. Use get_node for individual nodes."
-            )
-        if error.get("code") == "unknown_method" and method in {
-            "list_groups",
-            "get_filtered_graph",
-        }:
-            raise BridgeError(
-                "upgrade_required: Install Upload Labs MCP mod 0.3.0 or later "
-                "and restart the game to use graph filters."
-            )
-        raise BridgeError(f"{error.get('code')}: {error.get('message')}")
-    if not isinstance(reply.get("result"), dict):
-        raise BridgeError("Missing result in the game bridge response.")
-    return reply["result"]
+
+mcp = MCPServer("Upload Labs", version=SERVER_VERSION, lifespan=lifespan)
+
+
+def legacy_result(function):
+    @wraps(function)
+    async def wrapped(*args, **kwargs):
+        try:
+            value = await function(*args, **kwargs)
+            failed = False
+        except BridgeError as exc:
+            value = {
+                "error": {
+                    "code": getattr(exc, "code", "config_invalid"),
+                    "stage": getattr(exc, "stage", "bridge"),
+                    "retryable": getattr(exc, "code", "") in {"scene_loading", "timeout"},
+                    "hint": str(exc),
+                }
+            }
+            failed = True
+        return types.CallToolResult(
+            is_error=failed,
+            content=[types.TextContent(type="text", text=compact(value))],
+            structured_content=value,
+        )
+
+    return wrapped
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def get_status() -> dict[str, Any]:
+@legacy_result
+async def get_status() -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Status]]:
     """Report availability, offline reason, component versions and graph capabilities."""
     try:
         result = await request("get_status")
@@ -91,6 +69,7 @@ async def get_status() -> dict[str, Any]:
     return {
         "server_version": SERVER_VERSION,
         "mod_version": None,
+        "supports_snapshots": None if result["status"] == "offline" else False,
         "supports_graph_pages": None if result["status"] == "offline" else False,
         "supports_graph_ports": None if result["status"] == "offline" else False,
         "supports_graph_filters": None if result["status"] == "offline" else False,
@@ -99,18 +78,20 @@ async def get_status() -> dict[str, Any]:
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def list_groups() -> dict[str, Any]:
+@legacy_result
+async def list_groups() -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Groups]]:
     """Discover category IDs with live node counts and player Node Group IDs and names."""
     return await request("list_groups")
 
 
 @mcp.tool(annotations=READ_ONLY)
+@legacy_result
 async def get_graph(
     categories: list[str] | None = None,
     group_ids: list[str] | None = None,
     include_neighbors: bool = False,
     include_ports: bool = False,
-) -> dict[str, Any]:
+) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Graph]]:
     """Read nodes and directed port connections for a category or player group.
 
     For a subsystem, pass categories such as ["hacking"]. Discover IDs with list_groups.
@@ -135,13 +116,14 @@ async def get_graph(
 
 
 @mcp.tool(annotations=READ_ONLY)
+@legacy_result
 async def get_graph_page(
     categories: list[str] | None = None,
     group_ids: list[str] | None = None,
     include_ports: bool | None = None,
     include_neighbors: bool | None = None,
     cursor: str | None = None,
-) -> Annotated[types.CallToolResult, dict[str, Any]]:
+) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Page]]:
     """Read a large graph in bounded pages of node, port and link records.
 
     Start with any get_graph filters, or no filters for all nodes. Membership is
@@ -158,18 +140,13 @@ async def get_graph_page(
         "include_neighbors": include_neighbors,
         "cursor": cursor,
     }
-    page = await request(
-        "get_graph_page", **{key: val for key, val in options.items() if val is not None}
-    )
-    compact = json.dumps(page, ensure_ascii=False, separators=(",", ":"))
-    return types.CallToolResult(
-        content=[types.TextContent(type="text", text=compact)],
-        structured_content=page,
-    )
+    page = await request("get_graph_page", **{key: val for key, val in options.items() if val is not None})
+    return page
 
 
 @mcp.tool(annotations=READ_ONLY)
-async def get_node(node_id: str) -> dict[str, Any]:
+@legacy_result
+async def get_node(node_id: str) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Node]]:
     """Inspect one node by ID from get_graph, including its ports, neighbors and metrics.
 
     A port's source feeds it and its targets receive from it. Count, production and
@@ -178,7 +155,24 @@ async def get_node(node_id: str) -> dict[str, Any]:
     return await request("get_node", node_id=node_id)
 
 
+register(mcp, analytics)
+
+
 def main() -> None:
+    if sys.argv[1:2] == ["doctor"]:
+        from .doctor import main as doctor
+
+        raise SystemExit(doctor(sys.argv[2:]))
+    if len(sys.argv) > 1:
+        import argparse
+
+        parser = argparse.ArgumentParser(description="Start the Upload Labs MCP stdio server.")
+        parser.add_argument("--settings", help="Use this game settings JSON file.")
+        args = parser.parse_args()
+        if args.settings:
+            import os
+
+            os.environ["UPLOAD_LABS_MCP_SETTINGS"] = args.settings
     mcp.run(transport="stdio")
 
 

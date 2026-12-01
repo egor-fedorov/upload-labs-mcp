@@ -2,17 +2,26 @@
 
 [![Build and test on main](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
-Explore your live Upload Labs desktop from Codex or another MCP client. The read-only mod and local server let you inspect nodes, follow connections and check port measurements while the game is running.
+Use an AI assistant to inspect your Upload Labs desktop, follow a resource through its suppliers and consumers, and explain what changed after a rebuild. The local MCP server reads the game over loopback. You control the listener and its port in Preferences.
 
-> “How many nodes and ports are in my hacking setup? Count the connections to neighboring nodes too.”
+On our test save, one capture of the hacking category returned **12 selected nodes, 41 ports and 18 directed connections** including its immediate neighbors. Subsequent queries reused that capture while the game continued running.
 
-On one save, the hacking category contained **12 nodes with 41 ports**. Counting links within the category and to its immediate neighbors gave **18 directed connections**.
+[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [Candidate verification](docs/rc-plan.md) · [Changelog](CHANGELOG.md)
 
-[Installation](#installation) · [MCP tools](#reading-the-desktop) · [Development](#development) · [Changelog](CHANGELOG.md)
+## Analyze a subsystem
+
+| Ask your assistant | What it can check |
+| --- | --- |
+| “Where does this hacking node get its resources?” | Capture the node and its neighborhood, trace its input wires upstream and identify the first boundary with missing evidence. |
+| “What changed after I rewired the group?” | Retain a baseline, then compare connections, settings, memberships, measurements and findings after the edit. |
+| “Was this node idle during the last minute?” | Start a bounded observation and report the sampled processing state, pause state, stock movement and any gaps. |
+| “What processor upgrade can I afford?” | Read the next component price, currency and nominal clock gain for supported processors, optionally within a spending limit. |
+
+Start with `get_status()` and `list_groups()`. For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose`, or `compare_snapshots`. The [analysis guide](docs/analysis.md) includes complete call sequences and measurement definitions.
 
 ## Installation
 
-The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
+The 0.6.0 candidate is built locally from this checkout. See the [candidate build instructions](docs/installation.md#candidate-build) for the matching ZIP and wheel. The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
 
 1. Download the mod ZIP and Python wheel from the same GitHub release, or build the mod ZIP from source.
 
@@ -31,9 +40,9 @@ The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Go
    uv pip install .
    ```
 
-   For a downloaded release, run `uv pip install /path/to/upload_labs_mcp-0.5.0-py3-none-any.whl`.
+   For a downloaded release, run `uv pip install /path/to/upload_labs_mcp-0.6.0-py3-none-any.whl`.
 
-5. Register the server with Codex, then open a new session.
+5. Run `.venv/bin/upload-labs-mcp doctor` to verify the selected game, mod, profile and port. Register the server with Codex, then open a new session.
 
    ```bash
    codex mcp add upload_labs -- "$PWD/.venv/bin/upload-labs-mcp"
@@ -65,7 +74,7 @@ Use `get_node` on a returned ID for port measurements. IDs last for the lifetime
 
 ### Reading a large save
 
-Use `get_graph_page` to spread the read across game frames. The game fixes the selection when the traversal starts, then samples each node's measurements and links when it visits that node. A newly placed node stays outside that selection. A node deleted before its visit is skipped. A link sampled earlier can still refer to it. Use `get_graph` when all measurements must come from one frame.
+Use `get_graph_page` to spread the read across game frames. The game fixes the selection when the traversal starts, then samples each node's measurements and links when it visits that node. A newly placed node stays outside that selection. A node deleted before its visit is skipped. A link sampled earlier can still refer to it. Use `snapshot` for comparisons that require a verified simulation tick.
 
 This Python MCP client loop processes each page as it arrives.
 
@@ -126,13 +135,8 @@ The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a s
 
 ## Release workflow
 
-Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
+The [candidate checklist](docs/rc-plan.md) records the package, fixture and licensed-game checks. Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
 
 Group related changes into a release when they give players a reason to update. At that point, set the same version in `pyproject.toml` and the mod manifest, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
-
-## Roadmap
-
-1. Add a `doctor` command to diagnose installation, port discovery and version mismatches.
-2. Add a read-only `trace_flow` tool to follow a resource through upstream suppliers and downstream consumers.
 
 Released under the [MIT License](LICENSE).

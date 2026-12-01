@@ -31,11 +31,16 @@ def prepare_game(project):
     else:
         shutil.copytree(ROOT / "mods-unpacked", project / "mods-unpacked")
     shutil.copy(ROOT / "tests/desktop.gd", project)
+    shutil.copytree(ROOT / "tests/stock_fixture", project, dirs_exist_ok=True)
     steamapps = project / "Steam/steamapps"
     steamapps.mkdir(parents=True)
     library = project / STEAMAPPS
     (project / ROAMING).mkdir(parents=True)
-    (library / "appmanifest_3606890.acf").touch()
+    (library / "common/Upload Labs").mkdir(parents=True)
+    (library / "common/Upload Labs/Upload Labs.exe").touch()
+    (library / "appmanifest_3606890.acf").write_text(
+        '"AppState" { "appid" "3606890" "installdir" "Upload Labs" }'
+    )
     (steamapps / "libraryfolders.vdf").write_text(
         f'"libraryfolders"\n{{\n"0"\n{{\n"path" "{library.parent}"\n}}\n}}\n'
     )
@@ -52,7 +57,8 @@ def client_for(project, port):
         stdio_client(
             StdioServerParameters(
                 command=str(Path(sys.executable).with_name("upload-labs-mcp")),
-                env={"UPLOAD_LABS_MCP_PORT": str(port), "XDG_DATA_HOME": str(project)},
+                env={"UPLOAD_LABS_MCP_PORT": str(port), "XDG_DATA_HOME": str(project), "XDG_STATE_HOME": str(project / "state"),
+                     "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam")},
             )
         )
     )
@@ -106,10 +112,12 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
             port = free_port()
             async with client_for(project, port) as client:
                 tools = (await client.list_tools()).tools
-                self.assertEqual(
-                    {t.name for t in tools}, {"get_status", "get_graph", "get_node", "list_groups", "get_graph_page"}
-                )
-                self.assertTrue(all(t.annotations.read_only_hint for t in tools))
+                names = {t.name for t in tools}
+                local_state = {"snapshot", "observe"}
+                self.assertEqual(names, {"get_status", "get_graph", "get_node", "list_groups", "get_graph_page",
+                                         "query_graph", "compare_snapshots", "diagnose"} | local_state)
+                self.assertEqual({t.name for t in tools if not t.annotations.read_only_hint}, local_state)
+                self.assertTrue(all(tool.output_schema["type"] == "object" for tool in tools))
 
                 async def read(name, **arguments):
                     reply = await client.call_tool(name, arguments)

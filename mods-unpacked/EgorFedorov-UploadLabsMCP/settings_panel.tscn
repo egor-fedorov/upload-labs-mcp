@@ -22,6 +22,12 @@ virtual_keyboard_type = 2
 [node name="Apply" type="Button" parent="PortRow"]
 text = "Apply"
 
+[node name="Status" type="Label" parent="."]
+
+[node name="Help" type="Label" parent="."]
+autowrap_mode = 3
+text = "Run upload-labs-mcp doctor in the Python environment to check the connection."
+
 [node name="Error" type="Label" parent="."]
 visible = false
 autowrap_mode = 3

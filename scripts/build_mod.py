@@ -1,29 +1,35 @@
-"""Build the ZIP layout expected by Godot Mod Loader."""
+"""Build the Godot Mod Loader archive from the mod's runtime resources."""
 
 from pathlib import Path
-from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
+from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = Path("mods-unpacked/EgorFedorov-UploadLabsMCP")
+RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".uid"}
 
 
-def main() -> None:
-    target = ROOT / "dist" / f"{MOD.name}.zip"
-    target.parent.mkdir(exist_ok=True)
+def add_member(archive: ZipFile, name: str, data: bytes) -> None:
+    # ZIP_STORED avoids compressor-version differences for these small packages.
+    entry = ZipInfo(name)
+    entry.create_system = 3
+    entry.external_attr = 0o100644 << 16
+    archive.writestr(entry, data)
+
+
+def build(target: Path) -> None:
+    sources = {}
+    for path in (ROOT / MOD).rglob("*"):
+        relative = path.relative_to(ROOT / MOD)
+        if path.is_file() and path.suffix in RUNTIME_SUFFIXES and not any(p.startswith(".") for p in relative.parts):
+            sources[MOD / relative] = path
+    sources[MOD / "LICENSE"] = ROOT / "LICENSE"
+    target.parent.mkdir(exist_ok=True, parents=True)
     with ZipFile(target, "w") as archive:
-        for name in (
-            "manifest.json",
-            "mod_main.gd",
-            "graph.gd",
-            "pager.gd",
-            "settings_panel.tscn",
-            "LICENSE",
-        ):
-            source = ROOT / "LICENSE" if name == "LICENSE" else ROOT / MOD / name
-            entry = ZipInfo((MOD / name).as_posix())
-            archive.writestr(entry, source.read_bytes(), compress_type=ZIP_DEFLATED)
-    print(target)
+        for name, source in sorted(sources.items()):
+            add_member(archive, name.as_posix(), source.read_bytes())
 
 
 if __name__ == "__main__":
-    main()
+    output = ROOT / "dist" / f"{MOD.name}.zip"
+    build(output)
+    print(output)

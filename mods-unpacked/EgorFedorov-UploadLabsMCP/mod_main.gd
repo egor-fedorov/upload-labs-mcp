@@ -3,6 +3,8 @@ extends Node
 const MOD_MANIFEST := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
 const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
 const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/pager.gd")
+const CaptureClock := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_clock.gd")
+const CaptureModel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_model.gd")
 const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.tscn")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
 const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
@@ -12,6 +14,81 @@ const MAX_CLIENTS := 8
 const IDLE_MS := 5000
 const REQUEST_LIMIT := 4096
 const WRITE_CHUNK := 256 * 1024
+const CAPTURE_BYTES := 8 * 1024 * 1024
+
+class Encoding:
+	var task := -1
+	var reply := PackedByteArray()
+	var remaining: int
+	var string_sizes := {}
+
+	# Preflight the detached value on the worker. Repeated endpoint strings count at
+	# every occurrence, even when the game represents them with one shared allocation.
+	func fits(value: Variant, exact: bool) -> bool:
+		match typeof(value):
+			TYPE_ARRAY, TYPE_DICTIONARY:
+				var keyed := value is Dictionary
+				remaining -= 2 + maxi(0, value.size() - 1) + (value.size() if keyed else 0)
+				if remaining < 0:
+					return false
+				for item in value:
+					if keyed:
+						if not fits(item, exact) or not fits(value[item], exact):
+							return false
+					elif not fits(item, exact):
+						return false
+			TYPE_STRING, TYPE_STRING_NAME:
+				var word := str(value)
+				if remaining < 2 + word.length():
+					return false
+				if not exact:
+					# A Unicode scalar takes at most six bytes including JSON escaping.
+					remaining -= 2 + 6 * word.length()
+				elif string_sizes.has(word):
+					remaining -= int(string_sizes[word])
+				else:
+					var size := 2
+					for offset in range(0, word.length(), 8192):
+						var part := word.substr(offset, 8192)
+						size += JSON.stringify(part).to_utf8_buffer().size() - 2
+						if size > remaining:
+							return false
+					if string_sizes.size() < 2048:
+						string_sizes[word] = size
+					remaining -= size
+			TYPE_INT, TYPE_FLOAT:
+				remaining -= JSON.stringify(value, "", false, true).length() if exact else 330
+			TYPE_BOOL:
+				remaining -= 4 if value else 5
+			TYPE_NIL:
+				remaining -= 4
+			_:
+				return false
+		return remaining >= 0
+
+	func oversized(message: String) -> PackedByteArray:
+		return (JSON.stringify({"protocol": PROTOCOL, "error": {"code": "snapshot_too_large",
+			"message": message + " Narrow the capture scope."}}) + "\n").to_utf8_buffer()
+
+	func encode(envelope: Dictionary) -> void:
+		if envelope.has("result"):
+			var start := Time.get_ticks_usec()
+			remaining = CAPTURE_BYTES
+			if not fits(envelope.result, false):
+				remaining = CAPTURE_BYTES
+				if not fits(envelope.result, true):
+					reply = oversized("The frozen graph exceeds 8 MiB before serialization.")
+					return
+			var frozen := JSON.stringify(envelope.result, "", false, true)
+			var elapsed := Time.get_ticks_usec() - start
+			# Append timing after serialization so the large graph is encoded only once.
+			reply = ('{"protocol":"%s","result":' % PROTOCOL + frozen.left(-1)
+				+ ',"serialize_us":%d}}\n' % elapsed).to_utf8_buffer()
+		else:
+			envelope.protocol = PROTOCOL
+			reply = (JSON.stringify(envelope, "", false, true) + "\n").to_utf8_buffer()
+		if reply.size() > CAPTURE_BYTES:
+			reply = oversized("The encoded reply including its envelope exceeds 8 MiB.")
 
 class Client:
 	var peer: StreamPeerTCP
@@ -19,11 +96,18 @@ class Client:
 	var reply := PackedByteArray()
 	var sent := 0
 	var last_activity := Time.get_ticks_msec()
+	var scope := {}
+	var budget := ""
+	var desktop := ""
+	var encoding: Encoding
 
 	func _init(connection: StreamPeerTCP) -> void:
 		peer = connection
 
 var pager := Pager.new()
+var clock := CaptureClock.new()
+var encodings: Array[Encoding] = []
+var last_capture_frame := -1
 var mod_version: String
 var listener := TCPServer.new()
 var clients: Array[Client] = []
@@ -34,6 +118,7 @@ var startup_error := ""
 
 
 func _ready() -> void:
+	clock.post_tick.connect(_capture_waiting)
 	mod_version = JSON.parse_string(FileAccess.get_file_as_string(MOD_MANIFEST))["version_number"]
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	set_process(false)
@@ -162,6 +247,8 @@ func _apply_panel(panel: Node, enabled: bool, read_port: bool) -> void:
 
 
 func _show_error(panel: Node, message: String) -> void:
+	var status_label: Label = panel.get_node("Status")
+	status_label.text = "Listening on 127.0.0.1:%d" % port if listener.is_listening() else "Bridge disabled"
 	var label: Label = panel.get_node("Error")
 	label.text = message
 	label.visible = not message.is_empty()
@@ -174,6 +261,14 @@ func _process(_delta: float) -> void:
 			clients.append(Client.new(peer))
 	var now := Time.get_ticks_msec()
 	pager.maintain(get_tree(), now)
+	clock.sync(get_tree())
+	clock.advance_index()
+	for i in range(encodings.size() - 1, -1, -1):
+		var work := encodings[i]
+		if WorkerThreadPool.is_task_completed(work.task):
+			WorkerThreadPool.wait_for_task_completion(work.task)
+			work.task = -1
+			encodings.remove_at(i)
 	for i in range(clients.size() - 1, -1, -1):
 		var client := clients[i]
 		if now - client.last_activity > IDLE_MS or not _service(client, now):
@@ -185,6 +280,18 @@ func _service(client: Client, now: int) -> bool:
 	var peer := client.peer
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		return false
+	if client.encoding:
+		if client.encoding.task != -1:
+			return true
+		client.reply = client.encoding.reply
+		client.encoding = null
+	elif not client.scope.is_empty():
+		if client.desktop != clock.desktop_id:
+			_reply(client, _error("stale_session", "The desktop changed while waiting for a tick."))
+		elif now - client.last_activity > 2000:
+			_reply(client, _error("consistency_unavailable", "No verified simulation tick arrived before the deadline."))
+		else:
+			return true
 	if client.reply.is_empty():
 		var available := mini(peer.get_available_bytes(), REQUEST_LIMIT + 1 - client.request.size())
 		if available <= 0:
@@ -199,11 +306,12 @@ func _service(client: Client, now: int) -> bool:
 		if client.request.size() > REQUEST_LIMIT:
 			response = _error("bad_request", "Request exceeds the size limit.")
 		elif end >= 0:
-			response = _dispatch(client.request.slice(0, end).get_string_from_utf8())
+			response = _dispatch(client.request.slice(0, end).get_string_from_utf8(), client)
+			if response.is_empty():
+				return true
 		else:
 			return true
-		response["protocol"] = PROTOCOL
-		client.reply = (JSON.stringify(response, "", false, true) + "\n").to_utf8_buffer()
+		_reply(client, response)
 
 	# A partial write lets a slow reader resume next frame without blocking the desktop.
 	var chunk := client.reply.slice(client.sent, client.sent + WRITE_CHUNK)
@@ -216,7 +324,46 @@ func _service(client: Client, now: int) -> bool:
 	return client.sent < client.reply.size()
 
 
-func _dispatch(line: String) -> Dictionary:
+func _reply(client: Client, response: Dictionary) -> void:
+	client.scope = {}
+	response.protocol = PROTOCOL
+	client.reply = (JSON.stringify(response, "", false, true) + "\n").to_utf8_buffer()
+
+
+func _capture_waiting() -> void:
+	if encodings.size() >= 2 or Engine.get_process_frames() == last_capture_frame:
+		return
+	var first: Client
+	for client in clients:
+		if not client.scope.is_empty() and (first == null or client.last_activity < first.last_activity):
+			first = client
+	if first == null:
+		return
+	last_capture_frame = Engine.get_process_frames()
+	var start := Time.get_ticks_usec()
+	clock.sync(get_tree())
+	var issue := clock.issue()
+	var response: Dictionary
+	if first.desktop != clock.desktop_id:
+		response = _error("stale_session", "The desktop changed while waiting for a tick.")
+	elif not issue.is_empty():
+		response = {"error": issue}
+	elif not clock.check_listeners():
+		response = _error("consistency_unavailable", "A deferred tick listener prevents a verified post-tick capture.")
+	else:
+		response = CaptureModel.new().capture(Graph.active_windows(get_tree()), first.scope, first.budget,
+			clock.stamp(), clock.frames(), start)
+	var work := Encoding.new()
+	work.task = WorkerThreadPool.add_task(work.encode.bind(response))
+	encodings.append(work)
+	var scope := first.scope
+	for client in clients:
+		if client.scope == scope and client.budget == first.budget and client.desktop == first.desktop:
+			client.encoding = work
+			client.scope = {}
+
+
+func _dispatch(line: String, client: Client = null) -> Dictionary:
 	var json := JSON.new()
 	if json.parse(line) != OK or not json.data is Dictionary:
 		return _error("bad_request", "Expected a JSON object.")
@@ -226,14 +373,36 @@ func _dispatch(line: String) -> Dictionary:
 	var windows: Node = Graph.active_windows(get_tree())
 	match request.get("method"):
 		"get_status":
+			clock.sync(get_tree())
+			var issue := clock.issue()
 			return {"result": {
 				"status": "loading" if windows == null else "ready",
 				"mod_version": mod_version,
 				"supports_graph_filters": true,
 				"supports_graph_ports": true,
 				"supports_graph_pages": true,
+				"supports_snapshots": issue.is_empty(),
+				"schema_version": 1, "session_id": clock.session_id, "desktop_id": clock.desktop_id,
+				"adapter_state": issue.get("code", "ready"),
+				"capabilities": {"post_tick_snapshot": issue.is_empty(), "resource_catalog": true},
 				"game_version": ProjectSettings.get_setting("application/config/version", ""),
 			}}
+		"get_resource_info":
+			return CaptureModel.resource_info(get_tree().root.get_node_or_null("Data"), request.get("resource_id"))
+		"capture_snapshot":
+			clock.sync(get_tree())
+			var issue := clock.issue()
+			if not issue.is_empty():
+				return {"error": issue}
+			var scope := CaptureModel.scope_of(request)
+			if scope.has("error"):
+				return scope
+			if client == null:
+				return _error("consistency_unavailable", "Schedule capture at the next simulation tick.")
+			client.scope = scope
+			client.budget = request.get("budget", "normal")
+			client.desktop = clock.desktop_id
+			return {}
 		"get_graph_page":
 			return pager.page(windows, request)
 		"get_graph", "get_node", "list_groups", "get_filtered_graph", "get_detailed_graph":
@@ -268,6 +437,10 @@ func _exit_tree() -> void:
 func _stop_listening() -> void:
 	listener.stop()
 	pager.clear()
+	clock.clear()
+	for work in encodings:
+		WorkerThreadPool.wait_for_task_completion(work.task)
+	encodings.clear()
 	for client in clients:
 		client.peer.disconnect_from_host()
 	clients.clear()

@@ -6,10 +6,10 @@ static func active_windows(tree: SceneTree) -> Node:
 	if globals == null:
 		return null
 	var desktop = globals.get("desktop")
-	if not is_instance_valid(desktop) or not desktop.is_inside_tree() or not desktop.is_node_ready() or desktop.is_queued_for_deletion():
+	if typeof(desktop) != TYPE_OBJECT or not is_instance_valid(desktop) or not desktop is Node or not desktop.is_inside_tree() or not desktop.is_node_ready() or desktop.is_queued_for_deletion():
 		return null
 	var windows = desktop.get("windows")
-	if not is_instance_valid(windows) or windows.is_queued_for_deletion():
+	if typeof(windows) != TYPE_OBJECT or not is_instance_valid(windows) or not windows is Node or windows.is_queued_for_deletion():
 		return null
 	return windows
 
@@ -71,7 +71,7 @@ static func filtered_graph(windows: Node, entries: Dictionary, request: Dictiona
 	return {"result": snapshot(windows, entries, selection.selected, neighbors, include_ports)}
 
 
-static func select_windows(windows: Node, entries: Dictionary, request: Dictionary) -> Dictionary:
+static func select_windows(windows: Node, entries: Dictionary, request: Dictionary, group_members: Variant = null, candidates: Variant = null, capture = null) -> Dictionary:
 	for key in ["categories", "group_ids"]:
 		if not request.has(key):
 			continue
@@ -83,7 +83,7 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 				return _filter_error("bad_request", "%s must contain nonempty strings." % key)
 
 	var categories: Array = request.get("categories", [])
-	var known := _category_counts(entries)
+	var known := {} if categories.is_empty() else _category_counts(entries)
 	for category in categories:
 		if not known.has(category):
 			return _filter_error("unknown_category", "Unknown category '%s'." % category)
@@ -92,20 +92,29 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 	var group_ids: Array = request.get("group_ids", [])
 	if not group_ids.is_empty():
 		var frames := {}
-		for window in windows.get_children():
-			if not window.is_queued_for_deletion() and _is_frame(window):
-				frames[str(window.get_instance_id())] = window
+		if group_members == null:
+			for window in windows.get_children():
+				if not window.is_queued_for_deletion() and _is_frame(window):
+					frames[str(window.get_instance_id())] = window
 		for id in group_ids:
-			if not frames.has(id):
+			if not (frames if group_members == null else group_members).has(id):
 				return _filter_error("group_not_found", "Node Group '%s' is unavailable." % id)
-			var frame: Node = frames[id]
-			for member in frame.get_selection():
-				# The game selects the frame itself when moving it with its contents.
-				if member != frame:
-					members[member] = true
+			if group_members != null:
+				members.merge(group_members[id])
+			else:
+				var frame: Node = frames[id]
+				for member in frame.get_selection():
+					# The game selects the frame itself when moving it with its contents.
+					if member != frame:
+						members[member] = true
 
 	var selected := {}
-	for window in windows.get_children():
+	var visited := 0
+	for window in (windows.get_children() if candidates == null else candidates):
+		if capture != null:
+			visited += 1
+			if visited % 32 == 0 and not capture.in_time():
+				return capture.failure
 		if window.is_queued_for_deletion() or (not group_ids.is_empty() and not members.has(window)):
 			continue
 		if categories.is_empty() or _category(entries.get(_window_type(window))) in categories:
@@ -132,19 +141,35 @@ static func snapshot(windows: Node, entries: Dictionary, selection: Variant = nu
 
 
 static func read_window(window: Node, windows: Node, entries: Dictionary, selection: Variant,
-		include_neighbors: bool, include_ports: bool, connections: Array, external: Dictionary) -> Dictionary:
+		include_neighbors: bool, include_ports: bool, connections: Array, external: Dictionary, capture = null) -> Dictionary:
 	var node := node_summary(window, entries)
+	if capture != null and not capture.begin_window(node, window, include_ports):
+		return node
 	if include_ports:
-		node["paused"] = window.get("paused")
+		if capture == null:
+			node["paused"] = window.get("paused")
 		node["ports"] = []
 	for port in _ports(window):
+		if typeof(port) != TYPE_OBJECT or (is_instance_valid(port) and not port is Node):
+			if capture != null:
+				capture.reject_port()
+			continue
 		if not is_instance_valid(port) or port.is_queued_for_deletion():
 			continue
+		if capture != null:
+			if not window.is_ancestor_of(port):
+				capture.reject_port()
+				return node
+			if not capture.begin_port(port):
+				return node
 		var endpoint := _endpoint(window, port)
-		var targets := _targets(port, windows)
-		var source = _neighbor(port.get("input"), windows) if include_neighbors or include_ports else null
+		var targets := _targets(port, windows, capture)
+		var source = _neighbor(port.get("input"), windows, capture) if include_neighbors or include_ports or capture != null else null
 		if include_ports:
-			node.ports.append(_port_details(port, endpoint.port_id, source, targets))
+			var detail := _port_details(port, endpoint.port_id, source, targets)
+			if capture != null:
+				capture.describe_port(detail, port, windows)
+			node.ports.append(detail)
 		for target in targets:
 			if selection != null and not selection.has(target.node_id):
 				if not include_neighbors:
@@ -226,25 +251,44 @@ static func _endpoint(window: Node, port: Node) -> Dictionary:
 	return {"node_id": str(window.get_instance_id()), "port_id": _port_id(window, port)}
 
 
-static func _neighbor(port, windows: Node) -> Variant:
+static func _neighbor(port, windows: Node, capture = null) -> Variant:
+	if port == null:
+		return null
+	if typeof(port) != TYPE_OBJECT or (is_instance_valid(port) and not port is Node):
+		if capture != null:
+			capture.reject_port()
+		return null
 	if not is_instance_valid(port) or port.is_queued_for_deletion():
 		return null
 	var window: Node = port.get_parent()
 	while window != null and window.get_parent() != windows:
+		if window.is_queued_for_deletion():
+			return null
 		window = window.get_parent()
-	if window == null or window.is_queued_for_deletion():
+	if window != null and window.is_queued_for_deletion():
+		return null
+	if capture != null and not capture.has_endpoint(window, port):
+		return null
+	if window == null:
 		return null
 	return _endpoint(window, port)
 
 
-static func _targets(port: Node, windows: Node) -> Array:
+static func _targets(port: Node, windows: Node, capture = null) -> Array:
 	var targets := []
 	var outputs = port.get("outputs")
 	if outputs is Array:
+		if capture != null and not capture.reserve(outputs.size()):
+			return targets
+		var traversed := 0
 		for output in outputs:
-			var target = _neighbor(output, windows)
+			var target = _neighbor(output, windows, capture)
 			if target != null:
 				targets.append(target)
+			if capture != null:
+				traversed += 1
+				if traversed % 32 == 0 and not capture.in_time():
+					break
 	return targets
 
 

@@ -2,7 +2,14 @@
 
 ## Unreleased
 
-<!-- Collect player-visible changes here until the next release. -->
+Candidate 0.6.0 targets Upload Labs 3.0.16, build 26834449, on Steam/Proton. Update the ZIP and wheel together, restart the game and reconnect the MCP client. The in-game enabled flag and port carry over.
+
+- Capture a subsystem at a verified post-tick boundary, including group membership, immediate neighbors, port availability, resource units, active routes and supported upgrade details. The normal capture budget is 4 ms. An explicit one-time extended request allows more game-thread work.
+- Search, trace suppliers or consumers, find paths and inspect boundaries, components, cycles and fan-out on a frozen snapshot. Bounded results expose coverage and cursors.
+- Retain and compare baselines, export and reopen local archives, and observe a subsystem over a bounded interval. Findings distinguish a sampled stock shortfall, pause and unused ports, with the evidence and limits of each claim. Eligible CPU upgrades include price, affordability and nominal clock gain.
+- Five analysis tools extend the existing five live tools. Older mod versions retain their existing live operations. The status response advertises strict capture support; unsupported calls return an upgrade or adapter error.
+- Run `upload-labs-mcp doctor` for component versions, duplicate mod copies, settings resolution and actionable connection failures. The Preferences panel shows the effective listener address.
+- Release checks build the same ZIP and wheel twice, run the packaged stdio server on both supported SDK endpoints and exercise an isolated copy of the real Proton profile.
 
 ## 0.5.0 — 2026-11-30
 

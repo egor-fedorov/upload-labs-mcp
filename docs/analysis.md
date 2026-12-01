@@ -1,0 +1,122 @@
+# Analyze and compare a desktop
+
+A capture gives the assistant a stable view of a selected subsystem while the player keeps playing. Start with `get_status()` and `list_groups()`. A ready bridge with `supports_snapshots: true` can capture schema 1. The five original live tools keep their established arguments and response shapes. The five analysis tools return either `data` or `error` in the structured result, with a matching JSON text representation for text clients.
+
+## Capture and explore
+
+| Operation | Inputs and result |
+| --- | --- |
+| `snapshot` | `capture` (default) takes a new scope and returns a reference. `save` exports a retained reference. `open` validates an archive and returns a new reference. `release` frees a retained ID and its graph index. |
+| `query_graph` | Choose `summary`, `search`, `nodes`, `trace`, `path`, `boundary`, `components` or `topology`. Use a retained ID or request a fresh scope. Node detail uses separate port and target records so an output can have many connections. |
+| `compare_snapshots` | Pass `before` with an optional `after`. Omitting `after` takes a fresh normal-budget capture of the baseline selection. Returns both IDs, contexts, counts by change type and individual changes. |
+| `observe` | `start` captures the first observation and returns a watch ID. `read` returns the measurements and coverage so far. `stop` cancels outstanding work and preserves the report for the retention period. |
+| `diagnose` | Pass a snapshot ID, fresh scope or watch ID. Optional `before` adds finding changes. A per-currency budget filters supported upgrade candidates. Findings include evidence, calculation, limitations and a check the player can perform. |
+
+**Scope.** The default is the detailed desktop. Each supplied list of categories or group IDs selects a union, and supplying both takes their intersection. The optional `node_ids` anchor list and `radius` select a physical neighborhood and intersect it with those filters. A group can have an empty selection. IDs must come from this running desktop. External suppliers and consumers are compact summaries when `include_neighbors` is true. Detailed selected ports still record the identities of physical endpoints outside the selection. `detail="compact"` omits port measurements. Unknown types can provide a summary with an explicit unsupported state. Use `query_graph(mode="nodes", node_ids=[...])` for several nodes or `trace`/`path` with a start ID to automatically capture a local neighborhood.
+
+**Coverage.** A trace follows upstream by default. Choose downstream to explore consumers. Search matches ID, name or type, with exact category, type and resource filters. Components describe the selected induced graph. A resource-specific trace stops at an unverified route between ports within a node. Read its frontier records before interpreting an unsuccessful path search. Traversals default to depth 3, 50 nodes and 256 examined edges. Their maxima are 12, 500 and 2,000. `complete: false` and `limits_hit` describe incomplete search or observation coverage. `next_cursor` continues the display of an already computed result. Continue with the same tool and cursor alone (also supply `action="read"` for observations). A page can be retried. Missing coverage and more pages can occur together.
+
+**Capture cost.** The mod targets a 4 ms game-thread copy by default. A one-time manual `snapshot(budget="extended", ...)` raises the cooperative budget to 250 ms and can visibly stall a frame. Watch sampling always uses the normal budget. On `capture_budget_exceeded`, reduce the scope, use compact data, or request the larger manual capture if the player accepts the cost. The legacy `get_graph_page` can visit a large desktop incrementally across frames. Use a strict capture when comparing simulation states. [Measurements and limitations](performance.md)
+
+**Diagnostic coverage.** For a snapshot, `diagnose` reports how many selected nodes had detailed ports. External summaries are excluded from these counts. `verified_process_inputs` counts ports that the stock recipe identified as portion requirements. `eligible_process_inputs` counts those observed after a tick on an explicitly unpaused machine. `testable_process_inputs` counts eligible ports with a nonnegative amount and a positive requirement expressed in the same known unit. The remaining eligible ports count as `unsupported_process_inputs`. Physical inputs with other or unknown roles count as `unverified_input_ports`. When detail, state, comparable measurements or applicable mechanics are missing, `complete` is false and `limits_hit` lists each reason once. An empty findings list means the tested rules found nothing in that selection. Comparing a shortfall requires the same unit across snapshots. A lost unit, changed unit or untestable requirement yields `no_longer_observable`.
+
+## Three worked examples
+
+The examples use a connected Python MCP client. The helper also works with clients that expose only text content.
+
+```python
+import json
+
+async def read(name, **args):
+    reply = await client.call_tool(name, args)
+    body = reply.structured_content or json.loads(reply.content[0].text)
+    if reply.is_error:
+        raise RuntimeError(body)
+    return body.get("data", body)
+
+async def records(name, **args):
+    page = await read(name, **args)
+    while True:
+        for record in page["records"]:
+            yield record
+        if not page["next_cursor"]:
+            break
+        args = {"cursor": page["next_cursor"]}
+        if name == "observe":
+            args["action"] = "read"
+        page = await read(name, **args)
+```
+
+**What changed after I rebuilt hacking?** Capture at the beginning of the conversation. After the player edits, compare against that ID. A new measurement value and a removed wire have different record types. When the original capture needed the extended budget, explicitly capture the second state with the same scope and pass both IDs.
+
+```python
+scope = {"categories": ["hacking"], "include_neighbors": True}
+base = await read("snapshot", scope=scope)
+summary = await read("query_graph", mode="summary", snapshot_id=base["snapshot_id"])
+print(summary["selected_nodes"], summary["observed_ports"], summary["connections"])
+# After the player completes the edit
+delta = await read("compare_snapshots", before=base["snapshot_id"])
+print(delta["counts"])
+async for row in records("compare_snapshots", before=base["snapshot_id"], after=delta["after_id"]):
+    if row["kind"] in {"connection_removed", "finding_changed"}:
+        print(row)
+```
+
+The reference save returned 12 selected nodes, 41 observed ports and 18 connections. In the isolated QA profile a controlled disconnection produced a removed-link record; the earlier snapshot continued to describe the original group.
+
+**Where does a node get its resources?** Use the group snapshot to find a selected node, inspect its ports in bulk, then trace one observed resource. Omitting `snapshot_id` on a trace takes a fresh local capture. Specify the same ID when all answers must refer to the baseline.
+
+```python
+matches = await read("query_graph", mode="search", snapshot_id=base["snapshot_id"], category="hacking")
+node = matches["records"][0]["id"]
+ports = [row async for row in records("query_graph", mode="nodes", node_ids=[node],
+                                      snapshot_id=base["snapshot_id"]) if row["kind"] == "port"]
+for port in ports:
+    if port.get("source") and port.get("resource"):
+        route = await read("query_graph", mode="trace", node_id=node, resource=port["resource"],
+                           direction="upstream", max_depth=3, snapshot_id=base["snapshot_id"])
+        print(port["resource"], route["records"], route["limits_hit"])
+        break
+```
+
+**Was this process idle?** Request a minute of samples. Read the report later in the same MCP session, or stop early. Inspect `observed_from`, `observed_until`, `samples`, `missed` and the stop reason. For each recognized process the report counts sampled running, idle and paused states. A sampled stock trend counts increases/decreases only across adjacent qualifying observations. An example finding on the test save was a verified Process input with 0 available and a required portion of 1. The game's own gate was closed at the check. It takes repeated observations to describe how often a node was idle.
+
+```python
+watch = await read("observe", action="start", scope={"node_ids": [node], "radius": 1},
+                   interval_seconds=2, duration_seconds=60, max_samples=30, memory_mib=8)
+# Later, in this MCP process
+report = await read("diagnose", watch_id=watch["watch_id"])
+print(report["observed_from"], report["observed_until"], report["samples"], report["missed"])
+async for row in records("diagnose", watch_id=watch["watch_id"]):
+    print(row)
+```
+
+A snapshot of an eligible stock processor can also be inspected with `diagnose(snapshot_id=id, budget={"money": 50000})`. The real-game upgrade test returned cost 46,080 and base clock 512 → 1,024 Hz. A candidate describes an affordable next level for that processor at capture time. Sustained throughput, profit and payback require additional evidence. [Game mechanics, diagnostic rules and research boundaries](game-adapter.md)
+
+## Identity, history and retention
+
+| Item | Scope and lifetime |
+| --- | --- |
+| Node, port, group | A node/group ID identifies the live game object in its session and desktop generation. A port ID is local to its node. Deletion or re-creation requires a new lookup. A bridge restart or rebind creates a new session. Desktop replacement and reboot change the generation. |
+| Snapshot | A random process-local ID references an immutable document. Its source is `live_capture` at acquisition, `retained` on reuse, or `imported` for an archive. UTC capture time, age, game monotonic time, tick, phase, schema and expiry travel with the reference. Reusing an ID can never refresh its data. |
+| In-memory store | Up to 32 snapshot handles per stdio process, with a fixed 15-minute TTL. Free a baseline with `snapshot(action="release", snapshot_id=id)`. Graph indexes are retained with their parent when the memory quota permits. The 64 MiB retained-object allowance covers snapshots, watches and cursor results and charges shared data conservatively. Temporary decoding and computation also use memory. |
+| Result cursor | Up to 32 retained multi-page results, each addressable for two minutes from first pagination, scoped to its originating tool and process. A cursor can outlive a manually released snapshot. Whole analysis responses target 16 KiB including the structured and compact text copies. The game capture is limited to 8 MiB, and requests to its loopback endpoint to 4,096 bytes. |
+| Observation | Up to four active watches per stdio process, including pending starts. Defaults are 2 s between samples, 60 s duration, up to 600 slots and 16 MiB per watch. Intervals range from 0.25 to 600 s; duration, sample slots and per-watch memory are capped at 600 s, 600 and 64 MiB respectively. Completion, cancellation, memory limits or context changes end sampling. A finished report lasts 15 minutes. EOF ends all work for that client. A second stdio process has its own quotas and IDs. |
+| Archive | `snapshot(action="save", snapshot_id=id)` creates an explicit schema-1 JSON file in `$XDG_STATE_HOME/upload-labs-mcp/snapshots` (default `~/.local/state/…`). Use the returned archive ID with `snapshot(action="open", archive_id=id)` to read it offline, including after restart. Archive writes use private files, atomic rename, locking and a shared 128 MiB directory quota. Remove individual JSON files to reclaim space. This is the only persistent analysis store. |
+
+A diff requires the same schema, game version, session, desktop, capture phase, scope and detail, with a nondecreasing tick and monotonic time. Scope changes can add or remove a node from the result. A new ID after a reboot cannot establish that two objects represent the same machine. Finding changes distinguish `resolved` from `no_longer_observable` when a relevant port, node or measurement disappears.
+
+## Protocol and implementation
+
+A client starts `server.py` over stdio. Legacy calls and `service.py` use the same `settings.py` resolver and `transport.py` loopback client. Each TCP connection carries one newline-terminated JSON request and reply with `protocol: "upload-labs/1"`. Game methods include the existing live readers, `capture_snapshot` and `get_resource_info`. The latter reads one entry from the active game registry. The in-game entry point `mod_main.gd` manages sockets and Preferences. `capture_clock.gd` selects the capture point, `capture_model.gd` copies the scoped data using `graph.gd`, and `pager.gd` implements incremental live reads. Serialization of strict captures happens on detached data outside the scene tree. [Godot thread-safe APIs](https://docs.godotengine.org/en/stable/tutorials/performance/thread_safe_apis.html)
+
+Python checks method-specific replies with `contracts.py`. `history.py` owns the bounded store and archives, `graph_analysis.py` indexes physical connections in both directions, `analysis.py` compares snapshots and evaluates evidence, and `observation.py` schedules and summarizes samples. Session independence and explicit archives allow replay without a running game. Tests use synthetic graphs, an instrumented Godot scene and a distinct QA mod loaded only in the copied profile.
+
+Use `tools/list` for input and output schemas. Analysis tool failures set `isError` and return `error.code`, `stage`, `retryable` and `hint`. Malformed tool arguments can also produce SDK validation errors. The MCP resources `upload-labs://help/measurements` and `upload-labs://catalog/{resource_id}` provide measurement help and a single live catalog entry. The optional prompts `compare_rebuild` and `investigate_idle` describe common analysis sequences. [MCP tools and structured results](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+
+| Condition | Example code / next action |
+| --- | --- |
+| Game, settings or compatibility | `not_listening`, `disabled`, `invalid_config`, `scene_loading`, `upgrade_required`, `adapter_incompatible`. Run the doctor and inspect the reported configuration. |
+| Simulation state or object | `consistency_unavailable`, `stale_session`, `node_not_found`. Resume the simulation or rediscover the current desktop. |
+| Retention or selection | `capture_budget_exceeded`, `snapshot_too_large`, `capacity_exceeded`, `record_too_large`, `snapshot_expired`, `cursor_expired`. Narrow the capture, release an unused handle or restart the traversal. |
+| Missing measurement | Read the port's `metrics` entry. Zero is observed. States distinguish unavailable, unsupported, non-finite and exact large integer values. A compact or external node can omit the entire port list. |
