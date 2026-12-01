@@ -1,8 +1,14 @@
 # Upload Labs MCP
 
-Ask Codex “Which nodes feed my hacking setup?” The mod reads the live desktop in Upload Labs. A local MCP server exposes its nodes, connections, and port measurements to the assistant.
+[![Build and test on main](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
-See the [changelog](CHANGELOG.md) for version history and upgrade notes.
+Explore your live Upload Labs desktop from Codex or another MCP client. The read-only mod and local server let you inspect nodes, follow connections and check port measurements while the game is running.
+
+> “How many nodes and ports are in my hacking setup? Count the connections to neighboring nodes too.”
+
+On one save, the hacking category contained **12 nodes with 41 ports**. Counting links within the category and to its immediate neighbors gave **18 directed connections**.
+
+[Installation](#installation) · [MCP tools](#reading-the-desktop) · [Development](#development) · [Changelog](CHANGELOG.md)
 
 ## Installation
 
@@ -118,11 +124,11 @@ Run `.venv/bin/python tests/benchmark_pages.py` to reproduce the comparison. The
 
 The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a separate end-to-end traversal with MCP SDK 2.3.0, the largest of 152 stdio JSON-RPC responses was 16,235 bytes including both result representations. Page counts and timings vary with the scene and machine. CI records fresh measurements and checks response sizes and graph completeness.
 
-## Building a release
+## Release workflow
 
-GitHub Actions builds the ZIP and wheel for pull requests and pushes to `main`. The integration suite launches the installed wheel over stdio and loads the packaged mod scripts in headless Godot. It checks category and frame selection, external connections, group edits, settings and legacy bridge compatibility.
+Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
 
-Update the version in `pyproject.toml` and the mod manifest, and add upgrade notes to the changelog. Pushing a matching tag such as `v0.5.0` tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
+Group related changes into a release when they give players a reason to update. At that point, set the same version in `pyproject.toml` and the mod manifest, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
 
 ## Roadmap
 

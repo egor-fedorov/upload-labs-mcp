@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+<!-- Collect player-visible changes here until the next release. -->
+
 ## 0.5.0 — 2026-11-30
 
 - Read large desktops, categories and Node Groups with `get_graph_page`. Pages carry node, port and directed link records within a 16 KiB JSON budget, including for nodes with thousands of targets.
