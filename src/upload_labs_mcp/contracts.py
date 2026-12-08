@@ -273,6 +273,7 @@ class Reference(Model):
     external_count: int
     released: bool = False
     archive_id: str | None = None
+    name: str | None = None
 
 
 class ResultRecord(Model):
@@ -288,10 +289,66 @@ class AnalysisPage(Model, Generic[T]):
     complete: bool
 
 
-class QueryPage(AnalysisPage[ResultRecord]):
-    mode: str
+class ArchiveRecord(Model):
+    archive_id: str
+    name: str | None
+    captured_at: str | None
+    saved_at: str
+
+
+class ArchivePage(AnalysisPage[ArchiveRecord]):
+    matched: int = Field(ge=0)
+    unreadable_metadata: int = Field(ge=0)
+    limits_hit: list[str]
+
+
+BasicQueryMode = Literal["summary", "search", "nodes", "trace", "path", "topology", "boundary", "components"]
+QueryMode = BasicQueryMode | Literal["resources"]
+
+
+class GraphPage(AnalysisPage[ResultRecord]):
+    mode: BasicQueryMode
     limits_hit: list[str]
     snapshot: Reference
+
+
+class ResourceTotals(Model):
+    kind: Literal["resource"]
+    resource: str
+    ports: int = Field(ge=0)
+    input_ports: int = Field(ge=0)
+    output_ports: int = Field(ge=0)
+    incoming_connections: int = Field(ge=0)
+    internal_connections: int = Field(ge=0)
+    outgoing_connections: int = Field(ge=0)
+
+
+class NamedEndpoint(Endpoint):
+    node_name: str | None
+    port_name: str | None
+
+
+class ResourceWire(Model):
+    kind: Literal["connection"]
+    resource: str
+    direction: Literal["incoming", "internal", "outgoing"]
+    source: NamedEndpoint = Field(alias="from")
+    to: NamedEndpoint
+    resource_basis: Literal["source", "target", "both"]
+    transfer_eligible: bool | None
+
+
+class ResourceMapPage(AnalysisPage[Annotated[ResourceTotals | ResourceWire, Field(discriminator="kind")]]):
+    mode: Literal["resources"]
+    limits_hit: list[str]
+    snapshot: Reference
+    examined_nodes: int = Field(ge=0)
+    examined_edges: int = Field(ge=0)
+    unclassified_connections: int = Field(ge=0)
+
+
+class QueryPage(RootModel[Annotated[GraphPage | ResourceMapPage, Field(discriminator="mode")]]):
+    pass
 
 
 class DifferencePage(AnalysisPage[ResultRecord]):

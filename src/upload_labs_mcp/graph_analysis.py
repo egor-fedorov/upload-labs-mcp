@@ -74,7 +74,10 @@ class GraphIndex:
         )
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
         self.incoming: dict[str, list[Edge]] = defaultdict(list)
-        for edge in sorted((Counter(self.edges) | references).elements()):
+        self.physical_edges = (
+            sorted((Counter(self.edges) | references).elements()) if references else self.edges
+        )
+        for edge in self.physical_edges:
             self.outgoing[edge[0][0]].append(edge)
             self.incoming[edge[1][0]].append(edge)
 
@@ -104,6 +107,102 @@ def _result(mode: str, records: list[Row], reasons: set[str] | None = None, **me
 def _bound(name: str, value: int, low: int, high: int) -> None:
     if type(value) is not int or not low <= value <= high:
         raise AnalysisError("bad_request", f"{name} must be an integer from {low} to {high}.")
+
+
+def _named_endpoint(idx: GraphIndex, key: Endpoint) -> Row:
+    return {
+        **port_ref(key),
+        "node_name": idx.nodes.get(key[0], {}).get("name"),
+        "port_name": idx.ports.get(key, {}).get("name"),
+    }
+
+
+def _resource_map(idx: GraphIndex, resource: str | None, node_limit: int, edge_limit: int) -> Row:
+    if resource == "":
+        raise AnalysisError("bad_request", "Expected a nonempty resource ID.")
+    counts: dict[str, Counter[str]] = defaultdict(Counter)
+    connections: list[Row] = []
+    nodes = set(sorted(idx.members)[:node_limit])
+    reasons = {"max_nodes"} if len(nodes) < len(idx.members) else set()
+    if not idx.boundary_known:
+        reasons.add("boundary_not_captured")
+    for node in nodes:
+        if node not in idx.detailed_nodes:
+            reasons.add("ports_not_captured")
+            continue
+        for port in idx.nodes[node]["ports"]:
+            label = port["resource"]
+            if not label:
+                reasons.add("unknown_resource")
+                continue
+            if resource is not None and resource != label:
+                continue
+            bucket = counts[label]
+            bucket["ports"] += 1
+            direction = port["direction"]
+            bucket["input_ports"] += direction in ("input", "bidirectional")
+            bucket["output_ports"] += direction in ("output", "bidirectional")
+            if direction not in ("input", "output", "bidirectional", "internal"):
+                reasons.add("unknown_port_direction")
+
+    examined_edges = min(edge_limit, len(idx.physical_edges))
+    if examined_edges < len(idx.physical_edges):
+        reasons.add("max_edges")
+    unclassified = 0
+    for source, target in idx.physical_edges[:examined_edges]:
+        # Scope membership determines the boundary even when a query limit omits a member.
+        source_inside, target_inside = source[0] in idx.members, target[0] in idx.members
+        if not (source_inside or target_inside):
+            continue
+        if (source_inside and source[0] not in nodes) or (target_inside and target[0] not in nodes):
+            continue
+        left = idx.ports.get(source, {}).get("resource")
+        right = idx.ports.get(target, {}).get("resource")
+        label = left or right
+        if not label or (left and right and left != right):
+            reasons.add("resource_conflict" if label else "unknown_resource")
+            unclassified += 1
+            continue
+        if resource is not None and resource != label:
+            continue
+        direction = (
+            "internal" if source_inside and target_inside else "outgoing" if source_inside else "incoming"
+        )
+        counts[label][f"{direction}_connections"] += 1
+        if resource is not None:
+            active = idx.active_targets.get(source)
+            connections.append(
+                {
+                    "kind": "connection",
+                    "resource": label,
+                    "direction": direction,
+                    "from": _named_endpoint(idx, source),
+                    "to": _named_endpoint(idx, target),
+                    "resource_basis": "both" if left and right else "source" if left else "target",
+                    "transfer_eligible": target in active if active is not None else None,
+                }
+            )
+
+    fields = (
+        "ports",
+        "input_ports",
+        "output_ports",
+        "incoming_connections",
+        "internal_connections",
+        "outgoing_connections",
+    )
+    summaries = [
+        {"kind": "resource", "resource": label, **{key: bucket[key] for key in fields}}
+        for label, bucket in sorted(counts.items())
+    ]
+    return _result(
+        "resources",
+        summaries + connections,
+        reasons,
+        examined_nodes=len(nodes),
+        examined_edges=examined_edges,
+        unclassified_connections=unclassified,
+    )
 
 
 def _require_node(idx: GraphIndex, node_id: str | None) -> str:
@@ -317,6 +416,8 @@ def query_graph_data(
         raise AnalysisError("stale_snapshot", "The graph index belongs to another snapshot.")
     if mode == "summary":
         return _result(mode, [], **idx.summary())
+    if mode == "resources":
+        return _resource_map(idx, resource, max_nodes, max_edges)
     if mode == "boundary":
         reasons = set() if idx.boundary_known else {"boundary_not_captured"}
         if len(idx.boundary) > max_edges:

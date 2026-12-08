@@ -4,6 +4,7 @@ import copy
 import unittest
 
 from upload_labs_mcp.analysis import AnalysisError, GraphIndex, compare_data, diagnose_data, query_graph_data
+from upload_labs_mcp.history import History
 
 
 def ref(node, port):
@@ -191,6 +192,98 @@ class GraphQueries(unittest.TestCase):
         limited = query_graph_data(graph, "topology", max_nodes=500)
         self.assertFalse(limited["complete"])
         self.assertLessEqual(limited["examined_nodes"], 500)
+
+
+class ResourceMaps(unittest.TestCase):
+    def test_selected_ports_connections_and_transfer_eligibility(self):
+        graph = make_graph(
+            "ABX",
+            [
+                ("X", "supply", "A", "i"),
+                ("A", "out", "B", "i"),
+                ("B", "out", "A", "i2"),
+                ("A", "out", "X", "consume"),
+                ("A", "out", "X", "another"),
+            ],
+            external=["X"],
+        )
+        a = graph["nodes"][0]
+        port(a, "unused", "bidirectional", "modded-resource")
+        port(a, "out", "output")["active_targets"] = [ref("B", "i")]
+        # A compact external node has a display name but no port inventory.
+        del graph["nodes"][2]["ports"]
+        overview = query_graph_data(graph, "resources")
+        self.assertTrue(overview["complete"])
+        chips, modded = overview["records"]
+        self.assertEqual(
+            chips,
+            {
+                "kind": "resource",
+                "resource": "chips",
+                "ports": 5,
+                "input_ports": 3,
+                "output_ports": 2,
+                "incoming_connections": 1,
+                "internal_connections": 2,
+                "outgoing_connections": 2,
+            },
+        )
+        self.assertEqual((modded["ports"], modded["input_ports"], modded["output_ports"]), (1, 1, 1))
+        self.assertEqual(modded["internal_connections"], 0)
+        details = query_graph_data(graph, "resources", resource="chips")
+        wires = records(details, "connection")
+        self.assertEqual(len(wires), 5)
+        (incoming,) = [w for w in wires if w["direction"] == "incoming"]
+        self.assertEqual(incoming["resource_basis"], "target")
+        self.assertEqual(incoming["from"], {**ref("X", "supply"), "node_name": "Node X", "port_name": None})
+        self.assertIsNone(incoming["transfer_eligible"])
+        self.assertTrue(any(w["resource_basis"] == "both" and w["transfer_eligible"] for w in wires))
+        self.assertTrue(all(w["transfer_eligible"] is False for w in wires if w["direction"] == "outgoing"))
+        # Recover boundary edges from selected port references when external nodes are omitted.
+        graph["scope"]["include_neighbors"] = False
+        graph["nodes"].pop()
+        graph["external_node_ids"].clear()
+        graph["connections"] = [
+            w for w in graph["connections"] if "X" not in (w["from"]["node_id"], w["to"]["node_id"])
+        ]
+        hidden = query_graph_data(graph, "resources", resource="chips")
+        self.assertTrue(hidden["complete"])
+        self.assertEqual(records(hidden, "resource"), [chips])
+        self.assertEqual(len(records(hidden, "connection")), len(wires))
+
+    def test_incomplete_classification_and_query_limits(self):
+        graph = make_graph("AB", [("A", "out", "B", "in"), ("A", "out", "B", "in2")])
+        graph["nodes"][1]["ports"][0]["resource"] = "water"
+        result = query_graph_data(graph, "resources", resource="chips")
+        self.assertFalse(result["complete"])
+        self.assertEqual(result["limits_hit"], ["resource_conflict"])
+        self.assertEqual(result["unclassified_connections"], 1)
+        self.assertEqual(len(records(result, "connection")), 1)
+        result = query_graph_data(graph, "resources", max_nodes=1)
+        self.assertEqual(result["limits_hit"], ["max_nodes"])
+        self.assertEqual(result["records"][0]["outgoing_connections"], 0)
+        result = query_graph_data(graph, "resources", max_edges=1)
+        self.assertEqual(result["examined_edges"], 1)
+        self.assertIn("max_edges", result["limits_hit"])
+        for node in graph["nodes"]:
+            del node["ports"]
+        compact = query_graph_data(graph, "resources", resource="chips")
+        self.assertFalse(compact["complete"])
+        self.assertEqual(compact["records"], [])
+        self.assertEqual(compact["limits_hit"], ["ports_not_captured", "unknown_resource"])
+        self.assertEqual(compact["unclassified_connections"], 2)
+
+    def test_many_wires_continue_from_retained_page(self):
+        graph = make_graph("AX", [("A", "o", "X", f"in{i}") for i in range(120)], external=["X"])
+        data = query_graph_data(graph, "resources", resource="chips")
+        store = History()
+        page = store.page(data)
+        self.assertIsNotNone(page["next_cursor"])
+        combined = list(page["records"])
+        while cursor := page["next_cursor"]:
+            page = store.page(cursor=cursor)
+            combined.extend(page["records"])
+        self.assertEqual(combined, data["records"])
 
 
 class SnapshotComparisons(unittest.TestCase):

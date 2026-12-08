@@ -128,6 +128,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         "get_graph_page",
                         "query_graph",
                         "compare_snapshots",
+                        "list_archives",
                         "diagnose",
                     }
                     | local_state,

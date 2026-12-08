@@ -1,13 +1,14 @@
 # Analyze and compare a desktop
 
-A capture gives the assistant a stable view of a selected subsystem while the player keeps playing. Start with `get_status()` and `list_groups()`. A ready bridge with `supports_snapshots: true` can capture schema 1. The five original live tools keep their established arguments and response shapes. The five analysis tools return either `data` or `error` in the structured result, with a matching JSON text representation for text clients.
+A capture gives the assistant a stable view of a selected subsystem while the player keeps playing. Start with `get_status()` and `list_groups()`. A ready bridge with `supports_snapshots: true` can capture schema 1. The five original live tools keep their established arguments and response shapes. The analysis tools return either `data` or `error` in the structured result, with a matching JSON text representation for text clients.
 
 ## Capture and explore
 
 | Operation | Inputs and result |
 | --- | --- |
 | `snapshot` | `capture` (default) takes a new scope and returns a reference. `save` exports a retained reference. `open` validates an archive and returns a new reference. `release` frees a retained ID and its graph index. |
-| `query_graph` | Choose `summary`, `search`, `nodes`, `trace`, `path`, `boundary`, `components` or `topology`. Use a retained ID or request a fresh scope. Node detail uses separate port and target records so an output can have many connections. |
+| `query_graph` | Choose `summary`, `search`, `nodes`, `trace`, `path`, `boundary`, `components`, `topology` or `resources`. Use a retained ID or request a fresh scope. Node detail uses separate port and target records so an output can have many connections. |
+| `list_archives` | List explicitly saved baselines, newest save first. Pass an optional case-insensitive name fragment via `query`. The catalog retains at most the newest 4,096 matches. Inspect `matched`, `complete` and `limits_hit`; narrow the query when it exceeds this limit. Continue with `cursor` alone. |
 | `compare_snapshots` | Pass `before` with an optional `after`. Omitting `after` takes a fresh normal-budget capture of the baseline selection. Returns both IDs, contexts, counts by change type and individual changes. |
 | `observe` | `start` captures the first observation and returns a watch ID. `read` returns the measurements and coverage so far. `stop` cancels outstanding work and preserves the report for the retention period. |
 | `diagnose` | Pass a snapshot ID, fresh scope or watch ID. Optional `before` adds finding changes. A per-currency budget filters supported upgrade candidates. Findings include evidence, calculation, limitations and a check the player can perform. |
@@ -20,15 +21,15 @@ A capture gives the assistant a stable view of a selected subsystem while the pl
 
 **Diagnostic coverage.** For a snapshot, `diagnose` reports how many selected nodes had detailed ports. External summaries are excluded from these counts. `verified_process_inputs` counts ports that the stock recipe identified as portion requirements. `eligible_process_inputs` counts those observed after a tick on an explicitly unpaused machine. `testable_process_inputs` counts eligible ports with a nonnegative amount and a positive requirement expressed in the same known unit. The remaining eligible ports count as `unsupported_process_inputs`. Physical inputs with other or unknown roles count as `unverified_input_ports`. When detail, state, comparable measurements or applicable mechanics are missing, `complete` is false and `limits_hit` lists each reason once. An empty findings list means the tested rules found nothing in that selection. Comparing a shortfall requires the same unit across snapshots. A lost unit, changed unit or untestable requirement yields `no_longer_observable`.
 
-## Three worked examples
+## Worked examples
 
 The examples use a connected Python MCP client. The helper also works with clients that expose only text content.
 
 ```python
 import json
 
-async def read(name, **args):
-    reply = await client.call_tool(name, args)
+async def read(tool, **args):
+    reply = await client.call_tool(tool, args)
     body = reply.structured_content or json.loads(reply.content[0].text)
     if reply.is_error:
         raise RuntimeError(body)
@@ -63,6 +64,34 @@ async for row in records("compare_snapshots", before=base["snapshot_id"], after=
 ```
 
 The reference save returned 12 selected nodes, 41 observed ports and 18 connections. In the isolated QA profile a controlled disconnection produced a removed-link record; the earlier snapshot continued to describe the original group.
+
+**Can I find my baseline after reconnecting?** Save it before the edit. After reconnecting to the same archive directory, search by name, choose the entry by its ID or timestamp, and open it. This example follows the ID returned by the save.
+
+```python
+saved = await read("snapshot", action="save", snapshot_id=base["snapshot_id"], name="Before rebuild")
+# In the new client session
+matches = [row async for row in records("list_archives", query="rebuild")]
+baseline = next(row for row in matches if row["archive_id"] == saved["archive_id"])
+restored = await read("snapshot", action="open", archive_id=baseline["archive_id"])
+delta = await read("compare_snapshots", before=restored["snapshot_id"])
+print(delta["counts"])
+```
+
+**Which resources cross the boundary?** Use the same detailed category snapshot for both queries. The first call counts selected ports per resource, including disconnected ports. It also counts incoming, internal and outgoing wires. Pass a resource from the first result to see its physical endpoints.
+
+```python
+totals = await read("query_graph", mode="resources", snapshot_id=base["snapshot_id"])
+print(totals["records"], totals["complete"], totals["limits_hit"])
+for total in totals["records"]:
+    if total["incoming_connections"]:
+        async for row in records("query_graph", mode="resources", resource=total["resource"],
+                                 snapshot_id=base["snapshot_id"]):
+            if row["kind"] == "connection" and row["direction"] == "incoming":
+                print(row["from"], row["to"], row["resource_basis"], row["transfer_eligible"])
+        break
+```
+
+A bidirectional port contributes to both direction counts. A connection can take its resource label from either captured endpoint, including when a neighboring node is outside the scope. Conflicting labels leave the wire unclassified. Read `complete`, `limits_hit` and `unclassified_connections` before interpreting a zero. The optional eligibility flag describes the source's active target selection. Physical connectivity alone cannot establish throughput.
 
 **Where does a node get its resources?** Use the group snapshot to find a selected node, inspect its ports in bulk, then trace one observed resource. Omitting `snapshot_id` on a trace takes a fresh local capture. Specify the same ID when all answers must refer to the baseline.
 
@@ -102,7 +131,7 @@ A snapshot of an eligible stock processor can also be inspected with `diagnose(s
 | In-memory store | Up to 32 snapshot handles per stdio process, with a fixed 15-minute TTL. Free a baseline with `snapshot(action="release", snapshot_id=id)`. Graph indexes are retained with their parent when the memory quota permits. The 64 MiB retained-object allowance covers snapshots, watches and cursor results and charges shared data conservatively. Temporary decoding and computation also use memory. |
 | Result cursor | Up to 32 retained multi-page results, each addressable for two minutes from first pagination, scoped to its originating tool and process. A cursor can outlive a manually released snapshot. Whole analysis responses target 16 KiB including the structured and compact text copies. The game capture is limited to 8 MiB, and requests to its loopback endpoint to 4,096 bytes. |
 | Observation | Up to four active watches per stdio process, including pending starts. Defaults are 2 s between samples, 60 s duration, up to 600 slots and 16 MiB per watch. Intervals range from 0.25 to 600 s; duration, sample slots and per-watch memory are capped at 600 s, 600 and 64 MiB respectively. Completion, cancellation, memory limits or context changes end sampling. A finished report lasts 15 minutes. EOF ends all work for that client. A second stdio process has its own quotas and IDs. |
-| Archive | `snapshot(action="save", snapshot_id=id)` creates an explicit schema-1 JSON file in `$XDG_STATE_HOME/upload-labs-mcp/snapshots` (default `~/.local/state/…`). Use the returned archive ID with `snapshot(action="open", archive_id=id)` to read it offline, including after restart. Archive writes use private files, atomic rename, locking and a shared 128 MiB directory quota. Remove individual JSON files to reclaim space. This is the only persistent analysis store. |
+| Archive | `snapshot(action="save", snapshot_id=id)` creates an explicit schema-1 JSON file in `$XDG_STATE_HOME/upload-labs-mcp/snapshots` (default `~/.local/state/…`). Use the returned archive ID with `snapshot(action="open", archive_id=id)` to read it offline, including after restart. Archive writes use private files, atomic rename, locking and a shared 128 MiB directory quota. New saves have a small sibling `<archive_id>.meta` with the optional name and capture time. Both files count toward the quota. To remove an archive, remove its JSON and metadata files. Earlier standalone JSON files appear as unnamed entries with unknown capture time in the listing. Opening one reads its original capture time from the document. This is the only persistent analysis store. |
 
 A diff requires the same schema, game version, session, desktop, capture phase, scope and detail, with a nondecreasing tick and monotonic time. Scope changes can add or remove a node from the result. A new ID after a reboot cannot establish that two objects represent the same machine. Finding changes distinguish `resolved` from `no_longer_observable` when a relevant port, node or measurement disappears.
 
@@ -112,7 +141,7 @@ A client starts `server.py` over stdio. Legacy calls and `service.py` use the sa
 
 Python checks method-specific replies with `contracts.py`. `history.py` owns the bounded store and archives, `graph_analysis.py` indexes physical connections in both directions, `analysis.py` compares snapshots and evaluates evidence, and `observation.py` schedules and summarizes samples. Session independence and explicit archives allow replay without a running game. Tests use synthetic graphs, an instrumented Godot scene and a distinct QA mod loaded only in the copied profile.
 
-Use `tools/list` for input and output schemas. Analysis tool failures set `isError` and return `error.code`, `stage`, `retryable` and `hint`. Malformed tool arguments can also produce SDK validation errors. The MCP resources `upload-labs://help/measurements` and `upload-labs://catalog/{resource_id}` provide measurement help and a single live catalog entry. The optional prompts `compare_rebuild` and `investigate_idle` describe common analysis sequences. [MCP tools and structured results](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
+Use `tools/list` for input and output schemas. Analysis tool failures set `isError` and return `error.code`, `stage`, `retryable` and `hint`. Malformed tool arguments can also produce SDK validation errors. The MCP resources `upload-labs://help/measurements` and `upload-labs://catalog/{resource_id}` provide measurement help and a single live catalog entry. The prompts `compare_rebuild`, `inspect_resources` and `investigate_idle` serve workflows from the bundled skill catalog. Supporting clients discover `io.modelcontextprotocol/skills`, call `skills/list` or `skills/get`, then fetch the chosen Markdown file with `resources/read`. For example, `skill://upload-labs-trace-resources/SKILL.md` is available offline. Each manifest gives the SHA-256 digest and byte length of its file. [MCP tools and structured results](https://modelcontextprotocol.io/specification/2025-11-25/server/tools)
 
 | Condition | Example code / next action |
 | --- | --- |

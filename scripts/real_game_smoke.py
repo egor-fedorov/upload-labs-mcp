@@ -10,6 +10,8 @@ import signal
 import socket
 import subprocess
 import tempfile
+from collections import Counter
+from functools import partial
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -58,6 +60,74 @@ def setup(work, opts):
             archive.writestr(f"mods-unpacked/{namespace}/manifest.json", json.dumps(manifest))
             archive.write(ROOT / "tests/real_game/probe.gd", f"mods-unpacked/{namespace}/mod_main.gd")
     return prefix, data, mods, settings
+
+
+async def read_tool(client, tool, **args):
+    reply = await client.call_tool(tool, args)
+    if reply.is_error:
+        raise RuntimeError(f"{tool}: {reply.content}")
+    return reply.structured_content.get("data", reply.structured_content)
+
+
+async def read_records(client, tool, args):
+    page = await read_tool(client, tool, **args)
+    records = list(page["records"])
+    while page["next_cursor"]:
+        page = await read_tool(client, tool, cursor=page["next_cursor"])
+        records.extend(page["records"])
+    return records
+
+
+async def check_resource_map(graph, totals, snapshot_id, pages):
+    """Cross-check the frozen map against physical ports and wires of the undisturbed desktop."""
+    ports = {
+        (node["id"], port["id"]): port["resource"]
+        for node in graph["nodes"]
+        for port in node.get("ports", [])
+    }
+    external = set(graph["external_node_ids"])
+    expected = Counter()
+    for wire in graph["connections"]:
+        source, target = wire["from"], wire["to"]
+        a, b = (source["node_id"], source["port_id"]), (target["node_id"], target["port_id"])
+        labels = {ports.get(a), ports.get(b)} - {None, ""}
+        if len(labels) == 1:
+            direction = "incoming" if a[0] in external else "outgoing" if b[0] in external else "internal"
+            expected[labels.pop(), direction, a, b] += 1
+    observed = Counter()
+    port_counts = Counter(ports.values())
+    resources = []
+    for row in totals:
+        resource = row["resource"]
+        resources.append(resource)
+        assert row["ports"] == port_counts[resource]
+        details = await pages(
+            "query_graph", {"mode": "resources", "resource": resource, "snapshot_id": snapshot_id}
+        )
+        directions = Counter()
+        for wire in details:
+            if wire["kind"] == "connection":
+                source, target = wire["from"], wire["to"]
+                observed[
+                    resource,
+                    wire["direction"],
+                    (source["node_id"], source["port_id"]),
+                    (target["node_id"], target["port_id"]),
+                ] += 1
+                directions[wire["direction"]] += 1
+        for direction in ("incoming", "outgoing", "internal"):
+            assert directions[direction] == row[direction + "_connections"]
+    assert sorted(resources) == sorted(set(ports.values()) - {None, ""})
+    assert observed == expected, (observed, expected)
+    coverage = Counter()
+    for (_, direction, _, _), count in observed.items():
+        coverage[direction] += count
+    return {
+        "resources": sorted(resources),
+        "classified_wires": expected.total(),
+        "unclassified_wires": len(graph["connections"]) - expected.total(),
+        "directions": dict(coverage),
+    }
 
 
 async def run(work, opts):
@@ -126,20 +196,9 @@ async def run(work, opts):
         )
         try:
             async with Client(stdio_client(params)) as client:
+                read = partial(read_tool, client)
 
-                async def read(name, **args):
-                    reply = await client.call_tool(name, args)
-                    if reply.is_error:
-                        raise RuntimeError(f"{name}: {reply.content}")
-                    return reply.structured_content.get("data", reply.structured_content)
-
-                async def pages(name, args):
-                    page = await read(name, **args)
-                    all_records = list(page["records"])
-                    while page["next_cursor"]:
-                        page = await read(name, cursor=page["next_cursor"])
-                        all_records.extend(page["records"])
-                    return all_records
+                pages = partial(read_records, client)
 
                 async with asyncio.timeout(60):
                     while proc.poll() is None:
@@ -170,6 +229,15 @@ async def run(work, opts):
                 summary = await read("query_graph", mode="summary", snapshot_id=base["snapshot_id"])
                 assert summary["observed_ports"] == sum(len(n.get("ports", [])) for n in raw["nodes"])
                 report["hacking"] = [base["node_count"], summary["observed_ports"], base["connection_count"]]
+                resource_map = await pages(
+                    "query_graph", {"mode": "resources", "snapshot_id": base["snapshot_id"]}
+                )
+                report["resource_map"] = await check_resource_map(
+                    raw, resource_map, base["snapshot_id"], pages
+                )
+                archive = await read(
+                    "snapshot", action="save", snapshot_id=base["snapshot_id"], name="Before rebuild"
+                )
                 if opts.probe:
                     report["order"] = await action("order")
                     witness = report["order"]["node_id"]
@@ -240,8 +308,28 @@ async def run(work, opts):
                     assert changed and receipt["after_level"] == receipt["before_level"] + 1
                     report["cpu_ui"] = {**setup_cpu, **receipt}
                     report["recommendations"] = [candidate]
-                print(json.dumps(report, indent=2), flush=True)
-                (work / "report.json").write_text(json.dumps(report, indent=2))
+            async with Client(stdio_client(params)) as restarted:
+                read = partial(read_tool, restarted)
+                catalog = await read("list_archives", query="BEFORE")
+                (entry,) = catalog["records"]
+                assert entry["archive_id"] == archive["archive_id"] and entry["name"] == "Before rebuild"
+                restored = await read("snapshot", action="open", archive_id=entry["archive_id"])
+                assert restored["source"] == "imported" and restored["session_id"] == base["session_id"]
+                assert restored["snapshot_id"] != base["snapshot_id"]
+                replayed = await read_records(
+                    restarted, "query_graph", {"mode": "resources", "snapshot_id": restored["snapshot_id"]}
+                )
+                assert replayed == resource_map
+                comparison = await read("compare_snapshots", before=restored["snapshot_id"])
+                if opts.probe:
+                    assert comparison["counts"].get("connection_removed", 0) > 0, comparison["counts"]
+                report["reopened_baseline"] = {
+                    "source": restored["source"],
+                    "replayed_rows": len(replayed),
+                    "changes": comparison["counts"],
+                }
+            print(json.dumps(report, indent=2), flush=True)
+            (work / "report.json").write_text(json.dumps(report, indent=2))
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid, signal.SIGTERM)

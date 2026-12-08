@@ -12,12 +12,17 @@ On our test save, one capture of the hacking category returned **12 selected nod
 
 | Ask your assistant | What it can check |
 | --- | --- |
+| “Which resources enter or leave my hacking group?” | Map the resources on its ports and select a resource to identify its suppliers and consumers by node and port. |
 | “Where does this hacking node get its resources?” | Capture the node and its neighborhood, trace its input wires upstream and identify the first boundary with missing evidence. |
-| “What changed after I rewired the group?” | Retain a baseline, then compare connections, settings, memberships, measurements and findings after the edit. |
+| “What changed after I rewired the group?” | Save a named baseline, find it again after reconnecting the assistant, then compare the wiring and measurements after the edit. |
 | “Was this node idle during the last minute?” | Start a bounded observation and report the sampled processing state, pause state, stock movement and any gaps. |
 | “What processor upgrade can I afford?” | Read the next component price, currency and nominal clock gain for supported processors, optionally within a spending limit. |
 
 Start with `get_status()` and `list_groups()`. For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose`, or `compare_snapshots`. The [analysis guide](docs/analysis.md) includes complete call sequences and measurement definitions.
+
+### Use a guided workflow
+
+The Python server includes three Agent Skills. A client with MCP Skills support can discover them while the game is closed. In a client with MCP prompts, choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. For a client that loads skills from disk, copy the matching directory with its `SKILL.md` into that client's skills directory. Connect the Upload Labs MCP server to run the tools used by the skill. [Browse the three skills](src/upload_labs_mcp/skills)
 
 ## Installation
 
@@ -114,6 +119,8 @@ The mod stores its settings in `user://upload-labs-mcp.json`. On Linux, the Pyth
 Before settings are saved, the initial port is `37689` or the value of `UPLOAD_LABS_MCP_PORT` in the game's environment. The Python server also supports this variable when connecting to an older mod without a settings file. Saved game settings take precedence.
 
 ## Development
+
+For issue forms, pull requests and instructions for adding a skill, see the [contribution guide](CONTRIBUTING.md).
 
 Python 3.11 is the minimum supported version. CI tests the packaged server on Python 3.11, 3.14 and 3.15. To develop on Python 3.15, select it with `uv sync --locked --python 3.15`. Ruff and ty target 3.11 so changes stay compatible with the minimum version.
 

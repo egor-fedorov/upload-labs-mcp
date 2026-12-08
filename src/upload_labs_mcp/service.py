@@ -1,6 +1,8 @@
 """Read-only game analysis, explicit local archives and bounded MCP results."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
+from threading import Event
 from typing import Annotated, Literal
 
 from mcp import types
@@ -10,23 +12,24 @@ from pydantic import Field, ValidationError
 
 from . import analysis
 from .contracts import (
+    ArchivePage,
     DiagnosisPage,
     DifferencePage,
     DomainError,
     IdList,
     ObservationInfo,
     Outcome,
+    QueryMode,
     QueryPage,
     Reference,
     Scope,
 )
-from .history import PAGE_LIMIT, History, compact, memory_size, wire_size
+from .history import MAX_ARCHIVE_NAME, PAGE_LIMIT, History, compact, memory_size, wire_size
 from .observation import Observations
 from .settings import BridgeError
 
 READ = types.ToolAnnotations(read_only_hint=True, destructive_hint=False, open_world_hint=False)
 LOCAL = types.ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=False)
-Mode = Literal["summary", "search", "nodes", "trace", "path", "topology", "boundary", "components"]
 Budget = Literal["normal", "extended"]
 
 
@@ -129,13 +132,16 @@ def register(mcp: MCPServer, api: Analytics):
         snapshot_id: str | None = None,
         archive_id: str | None = None,
         budget: Budget = "normal",
+        name: Annotated[str, Field(min_length=1, max_length=MAX_ARCHIVE_NAME)] | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[Reference]]:
         """Capture a post-tick scope once. Retain the returned ID for analysis or comparison.
         Use extended only for an explicitly requested, potentially slower manual capture.
-        Save a snapshot ID to a local archive or open an archive ID while the game is offline.
+        Save a snapshot ID with an optional searchable name. Open its archive ID while the game is offline.
         """
 
         async def run():
+            if name is not None and action != "save":
+                raise DomainError("bad_request", "An archive name applies only to save.", "input")
             if action == "capture" and snapshot_id is None and archive_id is None:
                 await ctx.report_progress(0, 1, "Waiting for a completed simulation tick")
                 ref, _ = await api.resolve(None, scope, budget)
@@ -147,7 +153,7 @@ def register(mcp: MCPServer, api: Analytics):
                 return ref
             if scope is None and budget == "normal":
                 if action == "save" and snapshot_id and archive_id is None:
-                    return api.history.save(snapshot_id)
+                    return api.history.save(snapshot_id, name=name)
                 if action == "release" and snapshot_id and archive_id is None:
                     ref = api.history.reference(snapshot_id)
                     del api.history.entries[snapshot_id]
@@ -163,8 +169,32 @@ def register(mcp: MCPServer, api: Analytics):
         return await outcome(run(), Reference)
 
     @mcp.tool(annotations=READ)
+    async def list_archives(
+        query: Annotated[str, Field(max_length=MAX_ARCHIVE_NAME)] | None = None, cursor: str | None = None
+    ) -> Annotated[types.CallToolResult, Outcome[ArchivePage]]:
+        """Find saved baselines by a case-insensitive name fragment, newest save first, even offline.
+        Pass a cursor alone to continue, or open a returned archive_id with snapshot(action="open").
+        """
+
+        async def run():
+            if cursor is not None:
+                if query is not None:
+                    raise DomainError(
+                        "bad_request", "Continue this archive search with its cursor alone.", "input"
+                    )
+                return api.history.page(cursor=cursor, tool="list_archives")
+            cancelled = Event()
+            try:
+                catalog = await asyncio.to_thread(api.history.archive_records, query, cancelled)
+            finally:
+                cancelled.set()
+            return api.history.page(catalog, tool="list_archives")
+
+        return await outcome(run(), ArchivePage)
+
+    @mcp.tool(annotations=READ)
     async def query_graph(
-        mode: Mode = "summary",
+        mode: QueryMode = "summary",
         snapshot_id: str | None = None,
         scope: Scope | None = None,
         node_id: str | None = None,
@@ -181,6 +211,8 @@ def register(mcp: MCPServer, api: Analytics):
         cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[QueryPage]]:
         """Search, summarize, inspect nodes, trace a resource or find a directed path in one snapshot.
+        Use resources to count selected ports and physical wires by resource. Pass a resource ID for endpoints
+        and transfer eligibility at the sampled tick.
         Use scope.node_ids with radius for a local neighborhood. Continue a result with its cursor alone.
         complete describes search coverage; next_cursor continues display of the computed records.
         """
@@ -328,13 +360,3 @@ def register(mcp: MCPServer, api: Analytics):
     async def resource_entry(resource_id: str) -> str:
         """Read one resource definition from the running game, including entries added by mods."""
         return compact(await api.request("get_resource_info", resource_id=resource_id))
-
-    @mcp.prompt()
-    def compare_rebuild(category: str) -> str:
-        """Record a baseline and verify the effect of a player rebuild."""
-        return f"Capture a detailed snapshot for category {category!r} with neighbors. Keep its ID. After I rebuild, compare that baseline with a fresh capture and distinguish changed links from measurement deltas."
-
-    @mcp.prompt()
-    def investigate_idle(node_id: str) -> str:
-        """Observe a local chain and explain an idle node."""
-        return f"Inspect the neighborhood of {node_id!r}. Observe it at the normal budget, report sample coverage, confirmed input requirements and the limits of any causal explanation."

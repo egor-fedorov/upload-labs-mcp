@@ -13,6 +13,7 @@ from . import contracts
 from .history import compact
 from .service import READ, Analytics, register
 from .settings import BridgeError, GameOffline
+from .skill_catalog import SkillCatalog
 from .transport import request
 
 SERVER_VERSION = version("upload-labs-mcp")
@@ -28,7 +29,9 @@ async def lifespan(app):
         await analytics.close()
 
 
-mcp = MCPServer("Upload Labs", version=SERVER_VERSION, lifespan=lifespan)
+skills = SkillCatalog()
+mcp = MCPServer("Upload Labs", version=SERVER_VERSION, lifespan=lifespan, extensions=[skills])
+skills.register_prompts(mcp)
 
 
 async def legacy_result(operation: Awaitable[dict]) -> types.CallToolResult:

@@ -10,13 +10,16 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
-dependencies = ["mcp>=2.0,<3", "pydantic>=2.11,<3"]
+dependencies = ["mcp>=2.0,<3", "pydantic>=2.11,<3", "PyYAML>=6,<7"]
 
 [project.scripts]
 upload-labs-mcp = "upload_labs_mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+upload_labs_mcp = ["skills/*/SKILL.md"]
 
 [dependency-groups]
 dev = [

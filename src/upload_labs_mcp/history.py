@@ -1,16 +1,19 @@
 """Process-local retained results and explicit, versioned offline archives."""
 
 import fcntl
+import heapq
 import json
 import os
 import re
 import secrets
+import stat
 import sys
 import time
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from threading import Event
 
 from pydantic import ValidationError
 
@@ -22,6 +25,9 @@ MAX_SNAPSHOT = 8 * 1024 * 1024
 MEMORY_LIMIT = 64 * 1024 * 1024
 ARCHIVE_LIMIT = 128 * 1024 * 1024
 PAGE_LIMIT = 16 * 1024
+ARCHIVE_ID = re.compile(r"[0-9a-f]{32}")
+MAX_ARCHIVE_NAME = 128
+MAX_ARCHIVE_MATCHES = 4096
 
 
 def compact(value) -> str:
@@ -53,6 +59,70 @@ def memory_size(value) -> int:
 def wire_size(data) -> int:
     text = compact({"data": data})
     return 256 + len(text.encode()) + len(compact(text).encode())
+
+
+def _read_file(path: Path, limit: int) -> bytes:
+    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Expected a regular archive file")
+        data = stream.read(limit + 1)
+    if len(data) > limit:
+        raise ValueError("Archive file exceeds its size limit")
+    return data
+
+
+def _write_file(path: Path, blob: bytes) -> None:
+    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
+        stream.write(blob)
+        stream.flush()
+        os.fsync(stream.fileno())
+
+
+def _archive_name(name: str | None) -> str | None:
+    if name is None:
+        return None
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or len(name) > MAX_ARCHIVE_NAME
+        or not name.isprintable()
+    ):
+        raise DomainError("bad_request", "Use a printable archive name of 1 to 128 characters.", "input")
+    return name.strip()
+
+
+def _read_metadata(path: Path) -> tuple[str | None, str | None, bool]:
+    try:
+        metadata = strict_json(_read_file(path.with_suffix(".meta"), 2048))
+        if not isinstance(metadata, dict):
+            raise ValueError("Invalid archive metadata")
+        captured_at = metadata["captured_at"]
+        if not isinstance(captured_at, str) or datetime.fromisoformat(captured_at).utcoffset() is None:
+            raise ValueError("Invalid capture timestamp")
+        return _archive_name(metadata["name"]), captured_at, True
+    except FileNotFoundError:
+        # Older archives consist of just the JSON document.
+        return None, None, True
+    except (ValueError, KeyError, OSError, RecursionError):
+        return None, None, False
+
+
+def _archive_usage(directory: Path) -> int:
+    used = 0
+    with os.scandir(directory) as entries:
+        for entry in entries:
+            path = Path(entry.path)
+            # The exclusive lock also protects cleanup after an interrupted save or manual removal.
+            if ARCHIVE_ID.fullmatch(path.stem) and (
+                path.suffix == ".tmp" or (path.suffix == ".meta" and not path.with_suffix(".json").exists())
+            ):
+                path.unlink(missing_ok=True)
+            elif path.suffix in {".json", ".meta"}:
+                try:
+                    used += entry.stat(follow_symlinks=False).st_size
+                except FileNotFoundError:
+                    continue
+    return used
 
 
 @dataclass
@@ -189,44 +259,106 @@ class History:
         )
         return Path(base) / "snapshots"
 
-    def save(self, snapshot_id):
+    def save(self, snapshot_id, name=None):
+        name = _archive_name(name)
         doc, _ = self.get(snapshot_id, "snapshot")
+        reference = self.reference(snapshot_id)
         blob = compact(doc).encode()
+        capture_time = datetime.fromisoformat(doc["captured_at"].replace("Z", "+00:00")).isoformat()
+        metadata = compact({"name": name, "captured_at": capture_time}).encode()
         directory = self.archive_dir()
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        archive_id = secrets.token_hex(16)
         with (directory / ".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
-            if sum(p.stat().st_size for p in directory.glob("*.json")) + len(blob) > ARCHIVE_LIMIT:
+            if _archive_usage(directory) + len(blob) + len(metadata) > ARCHIVE_LIMIT:
                 raise DomainError(
                     "archive_full", "Remove an exported snapshot to free archive space.", "archive"
                 )
-            path = directory / (archive_id + ".tmp")
+            archive_id = secrets.token_hex(16)
+            path = directory / (archive_id + ".json")
+            if os.path.lexists(path):
+                raise DomainError("archive_io", "Archive ID collision. Retry the save.", "archive")
+            stage = path.with_suffix(".tmp")
+            sidecar = path.with_suffix(".meta")
             try:
-                with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
-                    stream.write(blob)
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                path.replace(directory / (archive_id + ".json"))
-            finally:
-                path.unlink(missing_ok=True)
-        return {**self.reference(snapshot_id), "archive_id": archive_id}
+                _write_file(stage, blob)
+                _write_file(sidecar, metadata)
+                # The JSON file is the commit marker a listing or open operation can observe.
+                stage.replace(path)
+            except BaseException:
+                stage.unlink(missing_ok=True)
+                if not path.exists():
+                    sidecar.unlink(missing_ok=True)
+                raise
+        return {**reference, "archive_id": archive_id, "name": name}
+
+    def archive_records(self, query: str | None = None, cancelled: Event | None = None) -> dict:
+        # Scan every name but retain only the newest matches, independent of filesystem order.
+        newest: list[tuple[int, str, str | None, str | None]] = []
+        matched = unreadable = 0
+        search = (query or "").casefold()
+        try:
+            files = os.scandir(self.archive_dir())
+        except FileNotFoundError:
+            return {"records": [], "complete": True, "matched": 0, "unreadable_metadata": 0, "limits_hit": []}
+        with files:
+            for entry in files:
+                if cancelled is not None and cancelled.is_set():
+                    raise DomainError("cancelled", "Archive search cancelled.", "archive")
+                path = Path(entry.path)
+                if path.suffix != ".json" or not ARCHIVE_ID.fullmatch(path.stem):
+                    continue
+                try:
+                    info = entry.stat(follow_symlinks=False)
+                except FileNotFoundError:
+                    continue
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                name, captured_at, valid = _read_metadata(path)
+                if not valid:
+                    unreadable += 1
+                if search and search not in (name or "").casefold():
+                    continue
+                matched += 1
+                item = (info.st_mtime_ns, path.stem, name, captured_at)
+                if len(newest) < MAX_ARCHIVE_MATCHES:
+                    heapq.heappush(newest, item)
+                else:
+                    heapq.heappushpop(newest, item)
+        limits_hit = []
+        if matched > len(newest):
+            limits_hit.append("max_archives")
+        if unreadable:
+            limits_hit.append("unreadable_metadata")
+        records = [
+            {
+                "archive_id": archive_id,
+                "name": name,
+                "captured_at": captured_at,
+                "saved_at": datetime.fromtimestamp(mtime / 1e9, timezone.utc).isoformat(
+                    timespec="microseconds"
+                ),
+            }
+            for mtime, archive_id, name, captured_at in sorted(newest, reverse=True)
+        ]
+        return {
+            "records": records,
+            "matched": matched,
+            "unreadable_metadata": unreadable,
+            "complete": not limits_hit,
+            "limits_hit": limits_hit,
+        }
 
     def open(self, archive_id):
-        if not re.fullmatch(r"[0-9a-f]{32}", archive_id or ""):
+        if not ARCHIVE_ID.fullmatch(archive_id or ""):
             raise DomainError(
-                "archive_invalid", "Expected an archive ID returned by snapshot(save).", "archive"
+                "archive_invalid",
+                "Expected an archive ID returned by snapshot(save) or list_archives.",
+                "archive",
             )
         path = self.archive_dir() / (archive_id + ".json")
         try:
-            with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
-                import stat
-
-                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-                    raise ValueError("Expected a regular snapshot file")
-                data = stream.read(MAX_SNAPSHOT + 1)
-            if len(data) > MAX_SNAPSHOT:
-                raise ValueError("Archive exceeds 8 MiB")
+            data = _read_file(path, MAX_SNAPSHOT)
             doc = strict_json(data)
             SnapshotDoc.model_validate(doc)
         except FileNotFoundError as exc:
@@ -237,4 +369,5 @@ class History:
             raise DomainError(
                 "archive_invalid", "Expected a valid version 1 snapshot in a bounded JSON file.", "archive"
             ) from exc
-        return {**self.capture(doc, "imported"), "archive_id": archive_id}
+        name, _, _ = _read_metadata(path)
+        return {**self.capture(doc, "imported"), "archive_id": archive_id, "name": name}

@@ -125,7 +125,7 @@ func _process(_delta: float) -> bool:
 			tick_signals.tick.connect(_deferred_writer, Object.CONNECT_DEFERRED)
 		"timer_off":
 			tick_main.get_node("SecTimer").stop()
-		"recipe":
+		"recipe", "idle_recipe":
 			var machine := preload("res://scenes/windows/window_processor.gd").new()
 			machine.name = "Processor"
 			windows.add_child(machine)
@@ -136,6 +136,8 @@ func _process(_delta: float) -> bool:
 			windows.add_child(crafter)
 			crafter.process = preload("res://scripts/process.gd").new()
 			crafter.add_child(crafter.process)
+			if stage == "idle_recipe":
+				crafter.process.processing = false
 			var material := RecipePort.new()
 			material.name = "Material"
 			material.add_to_group("input")

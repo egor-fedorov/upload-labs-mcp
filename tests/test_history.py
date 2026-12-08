@@ -1,11 +1,15 @@
 import asyncio
 import json
+import os
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
+from unittest.mock import patch
 
 from upload_labs_mcp.contracts import DomainError
-from upload_labs_mcp.history import PAGE_LIMIT, History, wire_size
+from upload_labs_mcp.history import PAGE_LIMIT, History, compact, wire_size
 from upload_labs_mcp.observation import Observations
 
 
@@ -28,6 +32,95 @@ def document(tick=1):
 
 
 class HistoryTests(unittest.TestCase):
+    def test_named_archives_reopen_search_and_page_offline(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        first = History(state_dir=state)
+        key = first.capture(document(), "live_capture")["snapshot_id"]
+        name = "До перестройки"
+        ids = [first.save(key, name=name)["archive_id"] for _ in range(2)]
+        directory = first.archive_dir()
+        for index, archive_id in enumerate(ids, 1):
+            os.utime(directory / (archive_id + ".json"), (index, index))
+        legacy = "0" * 32
+        (directory / (legacy + ".json")).write_text(compact(document()))
+        (directory / ("f" * 32 + ".meta")).write_text("{}")
+        fresh = History(state_dir=state)
+        self.assertEqual(fresh.open(legacy)["name"], None)
+        self.assertEqual(fresh.open(ids[1])["name"], name)
+        self.assertEqual(
+            [row["archive_id"] for row in fresh.archive_records("ПЕРЕСтр")["records"]], ids[::-1]
+        )
+        self.assertIsNone(fresh.archive_records()["records"][0]["captured_at"])
+        with patch("upload_labs_mcp.history.MAX_ARCHIVE_MATCHES", 2):
+            limited = fresh.archive_records()
+            self.assertEqual(limited["matched"], 3)
+            self.assertFalse(limited["complete"])
+            self.assertIn("max_archives", limited["limits_hit"])
+            self.assertEqual([r["archive_id"] for r in limited["records"]], [legacy, ids[1]])
+        for _ in range(45):
+            first.save(key, name="界" * 128)
+        matches = fresh.archive_records("界")
+        page = fresh.page(matches, tool="list_archives")
+        self.assertIsNotNone(page["next_cursor"])
+        seen = list(page["records"])
+        while cursor := page["next_cursor"]:
+            with self.assertRaisesRegex(DomainError, "tool"):
+                fresh.page(cursor=cursor, tool="query_graph")
+            page = fresh.page(cursor=cursor, tool="list_archives")
+            seen.extend(page["records"])
+            self.assertLessEqual(wire_size(page), PAGE_LIMIT)
+        self.assertEqual(seen, matches["records"])
+
+    def test_damaged_metadata_still_allows_open_and_reports_partial_search(self):
+        store = History(state_dir=Path(self.enterContext(tempfile.TemporaryDirectory())))
+        key = store.capture(document(), "live_capture")["snapshot_id"]
+        for bad in ["", " ", "name\nline", "x" * 129, "\ud800"]:
+            with self.assertRaisesRegex(DomainError, "printable"):
+                store.save(key, name=bad)
+        archive_id = store.save(key, "Baseline")["archive_id"]
+        sidecar = store.archive_dir() / (archive_id + ".meta")
+        sidecar.write_bytes(b"X" * 2500)
+        self.assertIsNone(store.open(archive_id)["name"])
+        partial = store.archive_records("baseline")
+        self.assertEqual(partial["records"], [])
+        self.assertEqual(partial["unreadable_metadata"], 1)
+        self.assertFalse(partial["complete"])
+        self.assertIn("unreadable_metadata", partial["limits_hit"])
+        archive = sidecar.with_suffix(".json")
+        archive.write_text("invalid")
+        self.assertEqual(store.archive_records()["records"][0]["archive_id"], archive_id)
+        with self.assertRaisesRegex(DomainError, "snapshot"):
+            store.open(archive_id)
+
+    def test_save_rollback_and_concurrent_archive_quota(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        store = History(state_dir=state)
+        key = store.capture(document(), "live_capture")["snapshot_id"]
+        with patch("upload_labs_mcp.history.Path.replace", side_effect=OSError("interrupted")):
+            with self.assertRaisesRegex(OSError, "interrupted"):
+                store.save(key, "First")
+        self.assertEqual([p.name for p in store.archive_dir().iterdir()], [".lock"])
+        size = len(compact(document()).encode())
+        with patch("upload_labs_mcp.history.ARCHIVE_LIMIT", size):
+            with self.assertRaisesRegex(DomainError, "free archive space"):
+                store.save(key, "First")
+        barrier = Barrier(2)
+
+        def persist(index):
+            client = History(state_dir=state)
+            snapshot = client.capture(document(index), "live_capture")["snapshot_id"]
+            barrier.wait(timeout=3)
+            try:
+                return client.save(snapshot, "Race")["name"]
+            except DomainError as exc:
+                return exc.code
+
+        with patch("upload_labs_mcp.history.ARCHIVE_LIMIT", 2 * size), ThreadPoolExecutor(2) as pool:
+            self.assertCountEqual(pool.map(persist, [1, 2]), ["Race", "archive_full"])
+        records = store.archive_records()["records"]
+        self.assertEqual(len(records), 1)
+        self.assertEqual(store.open(records[0]["archive_id"])["name"], "Race")
+
     def test_persistence_expiry_and_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:
             now = [0]
