@@ -6,11 +6,18 @@ build-backend = "setuptools.build_meta"
 name = "upload-labs-mcp"
 version = "0.1.0"
 description = "Local MCP server for inspecting the live graph in Upload Labs"
+authors = [{ name = "Egor Fyodorov" }]
 readme = "README.md"
 requires-python = ">=3.11"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = ["mcp>=2.0,<3", "pydantic>=2.11,<3", "PyYAML>=6,<7"]
+
+[project.urls]
+Homepage = "https://github.com/egor-fedorov/upload-labs-mcp"
+Repository = "https://github.com/egor-fedorov/upload-labs-mcp"
+Issues = "https://github.com/egor-fedorov/upload-labs-mcp/issues"
+Changelog = "https://github.com/egor-fedorov/upload-labs-mcp/blob/main/CHANGELOG.md"
 
 [project.scripts]
 upload-labs-mcp = "upload_labs_mcp.server:main"

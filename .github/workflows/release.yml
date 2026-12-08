@@ -29,6 +29,7 @@ jobs:
         run: |
           python -m pip install setuptools==84.2.1
           python scripts/build_rc.py --out dist/rc
+          uvx --from twine==7.0.0 twine check --strict dist/rc/*.whl
       - uses: actions/upload-artifact@v4
         with:
           name: upload-labs-mcp

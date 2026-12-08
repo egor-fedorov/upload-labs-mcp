@@ -1,0 +1,77 @@
+name: Publish reviewed wheel to PyPI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: pypi-${{ github.ref }}
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      published: ${{ steps.verify.outputs.published }}
+    steps:
+      - name: Require a stable tag
+        run: |
+          [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the public release against the reviewed commit on main
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          state=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$state" == identical || "$state" == ahead ]]
+          live=$(gh release view "$GITHUB_REF_NAME" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not')
+          [[ "$live" == true ]]
+          gh release download "$GITHUB_REF_NAME" --pattern '*.whl' --pattern SHA256SUMS --dir pair
+          exists=$(python scripts/check_pypi_wheel.py "$GITHUB_REF_NAME" pair)
+          echo "published=$exists" >> "$GITHUB_OUTPUT"
+          mkdir wheel
+          cp "pair/upload_labs_mcp-${GITHUB_REF_NAME#v}-py3-none-any.whl" wheel/
+      - uses: actions/upload-artifact@v4
+        if: steps.verify.outputs.published == 'false'
+        with:
+          name: reviewed-wheel
+          path: wheel/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: prepare
+    if: needs.prepare.outputs.published == 'false'
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/upload-labs-mcp/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: reviewed-wheel
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # release/v1
+
+  check-install:
+    needs: [prepare, publish]
+    if: always() && needs.prepare.result == 'success' && (needs.publish.result == 'success' || needs.prepare.outputs.published == 'true')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify the public digest and start the pinned companion in a clean environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$GITHUB_REF_NAME" --pattern '*.whl' --pattern SHA256SUMS --dir pair
+          python scripts/check_pypi_wheel.py "$GITHUB_REF_NAME" pair --wait
+          python -m pip install uv==0.12.5
+          cd "$RUNNER_TEMP"
+          uvx --no-cache --default-index https://pypi.org/simple "upload-labs-mcp@${GITHUB_REF_NAME#v}" --version
