@@ -1,11 +1,10 @@
 import asyncio
 import json
+import multiprocessing
 import os
 import tempfile
 import unittest
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
 from unittest.mock import patch
 
 from upload_labs_mcp.contracts import DomainError
@@ -29,6 +28,17 @@ def document(tick=1):
         "external_node_ids": [],
         "groups": [],
     }
+
+
+def _save_under_quota(state, quota, barrier, results):
+    client = History(state_dir=state)
+    snapshot = client.capture(document(), "live_capture")["snapshot_id"]
+    with patch("upload_labs_mcp.history.ARCHIVE_LIMIT", quota):
+        barrier.wait(timeout=30)
+        try:
+            results.put(client.save(snapshot, "Race")["name"])
+        except DomainError as exc:
+            results.put(exc.code)
 
 
 class HistoryTests(unittest.TestCase):
@@ -104,22 +114,53 @@ class HistoryTests(unittest.TestCase):
         with patch("upload_labs_mcp.history.ARCHIVE_LIMIT", size):
             with self.assertRaisesRegex(DomainError, "free archive space"):
                 store.save(key, "First")
-        barrier = Barrier(2)
-
-        def persist(index):
-            client = History(state_dir=state)
-            snapshot = client.capture(document(index), "live_capture")["snapshot_id"]
-            barrier.wait(timeout=3)
-            try:
-                return client.save(snapshot, "Race")["name"]
-            except DomainError as exc:
-                return exc.code
-
-        with patch("upload_labs_mcp.history.ARCHIVE_LIMIT", 2 * size), ThreadPoolExecutor(2) as pool:
-            self.assertCountEqual(pool.map(persist, [1, 2]), ["Race", "archive_full"])
+        ctx = multiprocessing.get_context("spawn")
+        barrier = ctx.Barrier(2)
+        results = ctx.Queue()
+        self.addCleanup(results.close)
+        writers = [
+            ctx.Process(target=_save_under_quota, args=(state, 2 * size, barrier, results)) for _ in range(2)
+        ]
+        for writer in writers:
+            writer.start()
+        try:
+            for writer in writers:
+                writer.join(timeout=45)
+                self.assertEqual(writer.exitcode, 0)
+            self.assertCountEqual([results.get(timeout=5) for _ in writers], ["Race", "archive_full"])
+        finally:
+            for writer in writers:
+                if writer.is_alive():
+                    writer.terminate()
+                    writer.join()
+                writer.close()
         records = store.archive_records()["records"]
         self.assertEqual(len(records), 1)
         self.assertEqual(store.open(records[0]["archive_id"])["name"], "Race")
+
+    def test_archive_rejects_linked_files_and_lock(self):
+        state = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        store = History(state_dir=state)
+        key = store.capture(document(), "live_capture")["snapshot_id"]
+        directory = store.archive_dir()
+        directory.mkdir()
+        target = state / "other.json"
+        target.write_text(compact(document()))
+        archive_id = "1" * 32
+        try:
+            (directory / (archive_id + ".json")).symlink_to(target)
+        except OSError as exc:
+            if getattr(exc, "winerror", None) == 1314:
+                self.skipTest("Account lacks the Windows symlink privilege")
+            raise
+        self.assertEqual(store.archive_records()["records"], [])
+        with self.assertRaises(DomainError) as invalid:
+            store.open(archive_id)
+        self.assertEqual(invalid.exception.code, "archive_invalid")
+        (directory / ".lock").symlink_to(target)
+        with self.assertRaises(OSError):
+            store.save(key)
+        self.assertEqual(target.read_text(), compact(document()))
 
     def test_persistence_expiry_and_isolation(self):
         with tempfile.TemporaryDirectory() as tmp:

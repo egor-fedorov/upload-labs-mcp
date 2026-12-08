@@ -6,6 +6,7 @@ import json
 import os
 import re
 import stat
+import sys
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -17,6 +18,7 @@ DEFAULT_PORT = 37689
 FILENAME = "upload-labs-mcp.json"
 SETTINGS = Path("pfx/drive_c/users/steamuser/AppData/Roaming/Upload Labs") / FILENAME
 _VDF_TOKEN = re.compile(r'\s+|//[^\n]*|"((?:\\.|[^"\\])*)"|[{}]')
+WINDOWS = sys.platform == "win32"
 
 
 class BridgeError(ToolError):
@@ -62,7 +64,8 @@ class Connection:
 
 
 def _read_file(path: Path, limit: int) -> str:
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0))
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    fd = os.open(path, flags)
     with os.fdopen(fd, "rb") as source:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError(f"{path.name} must be a regular file")
@@ -152,10 +155,16 @@ def _installation(steamapps: Path, data: Path, issues: list[str]) -> Installatio
             windows = windows and "3606891" in depots
             linux = linux and "3606892" in depots
         if windows != linux:
-            runtime = "proton" if windows else "native"
-            settings = (
-                steamapps / "compatdata" / APP_ID / SETTINGS if windows else data / "Upload Labs" / FILENAME
-            )
+            if windows:
+                runtime = "windows" if WINDOWS else "proton"
+            else:
+                runtime = "native"
+            settings = data / "Upload Labs" / FILENAME
+            if runtime == "proton":
+                settings = steamapps / "compatdata" / APP_ID / SETTINGS
+            elif WINDOWS and runtime == "native":
+                issues.append(f"{directory}: the Linux executable cannot run on Windows")
+                return Installation(steamapps, directory, runtime, app.get("buildid"), None, False)
             return Installation(steamapps, directory, runtime, app.get("buildid"), settings, True)
         runtime = "ambiguous" if windows else "missing"
         issues.append(
@@ -169,13 +178,37 @@ def _installation(steamapps: Path, data: Path, issues: list[str]) -> Installatio
         return Installation(steamapps, steamapps / "common", "unknown", None, None, False)
 
 
+def _windows_steam_root() -> Path | None:
+    if sys.platform == "win32":
+        import winreg
+
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
+                value, _ = winreg.QueryValueEx(key, "SteamPath")
+            if isinstance(value, str) and Path(value).is_absolute():
+                return Path(value)
+        except OSError:
+            pass
+    return None
+
+
 def discover(env: Mapping[str, str], home: Path, issues: list[str]) -> list[Installation]:
-    data = Path(env.get("XDG_DATA_HOME", str(home / ".local/share")))
+    if WINDOWS:
+        data = Path(env.get("APPDATA", str(home / "AppData/Roaming")))
+    else:
+        data = Path(env.get("XDG_DATA_HOME", str(home / ".local/share")))
     flatpak = home / ".var/app/com.valvesoftware.Steam"
     if override := env.get("UPLOAD_LABS_MCP_STEAM_ROOT"):
         root = Path(override).expanduser()
         user_data = root.parent if root in {flatpak / "data/Steam", flatpak / ".local/share/Steam"} else data
         roots = [(root, user_data)]
+    elif WINDOWS:
+        program_files = Path(
+            env.get("ProgramFiles(x86)") or env.get("ProgramFiles") or r"C:\Program Files (x86)"
+        )
+        roots = [(program_files / "Steam", data)]
+        if registered := _windows_steam_root():
+            roots.insert(0, (registered, data))
     else:
         roots = [
             (data / "Steam", data),
@@ -220,7 +253,7 @@ def resolve_connection(
     env = os.environ if env is None else env
     conn = Connection()
     explicit = settings if settings is not None else env.get("UPLOAD_LABS_MCP_SETTINGS")
-    prefix = env.get("STEAM_COMPAT_DATA_PATH")
+    prefix = None if WINDOWS else env.get("STEAM_COMPAT_DATA_PATH")
     if inventory or not (explicit or prefix):
         conn.installs = discover(env, home or Path.home(), conn.issues)
     if explicit:
@@ -246,6 +279,10 @@ def resolve_connection(
                 "Steam installation data is incomplete. Check your Steam library or set UPLOAD_LABS_MCP_SETTINGS.",
             )
             return conn
+        elif WINDOWS:
+            data = Path(env.get("APPDATA", str((home or Path.home()) / "AppData/Roaming")))
+            conn.settings = data / "Upload Labs" / FILENAME
+            conn.settings_source = "windows"
     if conn.settings:
         try:
             config = json.loads(_read_file(conn.settings, 64 * 1024))

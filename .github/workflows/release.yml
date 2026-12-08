@@ -24,6 +24,7 @@ jobs:
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked ty check
+          uv run --locked ty check --python-platform win32 src
       - name: Build a reproducible ZIP and wheel
         run: |
           python -m pip install setuptools==84.2.1
@@ -36,16 +37,22 @@ jobs:
 
   test:
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - python: '3.11'
+          - os: ubuntu-latest
+            python: '3.11'
             sdk: 'mcp==2.0.0'
-          - python: '3.14'
+          - os: ubuntu-latest
+            python: '3.14'
             sdk: 'mcp>=2.0,<3'
-          - python: '3.15'
+          - os: ubuntu-latest
+            python: '3.15'
+            sdk: 'mcp>=2.0,<3'
+          - os: windows-latest
+            python: '3.14'
             sdk: 'mcp>=2.0,<3'
     env:
       GODOT_VERSION: 4.7.2-stable
@@ -60,7 +67,11 @@ jobs:
         with:
           name: upload-labs-mcp
           path: dist/rc
-      - name: Install headless test engine
+      - name: Verify the packaged pair
+        shell: bash
+        run: cd dist/rc && sha256sum --check SHA256SUMS
+      - name: Install Linux test engine
+        if: runner.os == 'Linux'
         run: |
           binary="Godot_v${GODOT_VERSION}_linux.x86_64"
           releases="https://github.com/godotengine/godot-builds/releases/download"
@@ -69,24 +80,52 @@ jobs:
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
           install -Dm755 "$RUNNER_TEMP/$binary" "$RUNNER_TEMP/bin/godot"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Test the packaged pair
+      - name: Install Windows test engine
+        if: runner.os == 'Windows'
+        env:
+          WINDOWS_GODOT_SHA256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+        run: |
+          $base = "Godot_v${env:GODOT_VERSION}_win64"
+          $archive = Join-Path $env:RUNNER_TEMP godot.zip
+          $bin = Join-Path $env:RUNNER_TEMP godot-bin
+          Invoke-WebRequest "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION/$base.exe.zip" -OutFile $archive
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:WINDOWS_GODOT_SHA256) { throw "Godot checksum mismatch" }
+          Expand-Archive $archive $bin
+          Rename-Item "$bin/$base.exe" godot.exe
+          Rename-Item "$bin/${base}_console.exe" godot_console.exe
+          $bin >> $env:GITHUB_PATH
+      - name: Test the packaged pair on Linux
+        if: runner.os == 'Linux'
         env:
           SDK_CONSTRAINT: ${{ matrix.sdk }}
         run: |
           godot --headless --version
-          (cd dist/rc && sha256sum --check SHA256SUMS)
           python -m venv "$RUNNER_TEMP/test-env"
           "$RUNNER_TEMP/test-env/bin/python" -m pip install dist/rc/*.whl "$SDK_CONSTRAINT"
           cd "$RUNNER_TEMP"
           "$RUNNER_TEMP/test-env/bin/python" -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
+      - name: Test the packaged pair on Windows
+        if: runner.os == 'Windows'
+        env:
+          SDK_CONSTRAINT: ${{ matrix.sdk }}
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          godot_console --headless --version
+          $venv = Join-Path $env:RUNNER_TEMP test-env
+          python -m venv $venv
+          $python = Join-Path $venv Scripts/python.exe
+          $wheel = (Get-Item dist/rc/*.whl).FullName
+          & $python -m pip install $wheel $env:SDK_CONSTRAINT
+          Set-Location $env:RUNNER_TEMP
+          & $python -m unittest discover -s "$env:GITHUB_WORKSPACE/tests" -v
       - name: Record large-graph measurements
-        if: matrix.python == '3.14'
+        if: runner.os == 'Linux' && matrix.python == '3.14'
         run: |
           set -o pipefail
           "$RUNNER_TEMP/test-env/bin/python" tests/benchmark_pages.py | tee -a "$GITHUB_STEP_SUMMARY"
           "$RUNNER_TEMP/test-env/bin/python" tests/benchmark_analytics.py --quick | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Verify release tag matches the tested packages
-        if: github.ref_type == 'tag'
+        if: runner.os == 'Linux' && github.ref_type == 'tag'
         run: |
           "$RUNNER_TEMP/test-env/bin/python" - <<'PY'
           import os

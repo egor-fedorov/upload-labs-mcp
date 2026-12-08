@@ -1,6 +1,5 @@
 """Process-local retained results and explicit, versioned offline archives."""
 
-import fcntl
 import heapq
 import json
 import os
@@ -10,6 +9,7 @@ import stat
 import sys
 import time
 from collections import deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -61,10 +61,58 @@ def wire_size(data) -> int:
     return 256 + len(text.encode()) + len(compact(text).encode())
 
 
+def _is_regular(info: os.stat_result) -> bool:
+    return stat.S_ISREG(info.st_mode) and not (
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
+
+
+def _open_existing(path: Path, flags: int) -> int:
+    if sys.platform == "win32":
+        # Windows has no O_NOFOLLOW. Reject reparse points, then verify the
+        # identity of the opened handle before reading or locking it.
+        before = path.lstat()
+        if not _is_regular(before):
+            raise OSError("Expected a regular archive file")
+        flags |= os.O_BINARY
+    else:
+        before = None
+        flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not _is_regular(opened) or (before is not None and not os.path.samestat(before, opened)):
+            raise OSError("Expected the same regular archive file")
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+@contextmanager
+def _archive_lock(directory: Path):
+    path = directory / ".lock"
+    try:
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_RDWR, 0o600)
+    except FileExistsError:
+        fd = _open_existing(path, os.O_RDWR)
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            # A byte-range lock may extend beyond EOF on an empty lock file.
+            msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)
+
+
 def _read_file(path: Path, limit: int) -> bytes:
-    with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as stream:
-        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
-            raise ValueError("Expected a regular archive file")
+    with os.fdopen(_open_existing(path, os.O_RDONLY), "rb") as stream:
         data = stream.read(limit + 1)
     if len(data) > limit:
         raise ValueError("Archive file exceeds its size limit")
@@ -72,7 +120,8 @@ def _read_file(path: Path, limit: int) -> bytes:
 
 
 def _write_file(path: Path, blob: bytes) -> None:
-    with os.fdopen(os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags, 0o600), "wb") as stream:
         stream.write(blob)
         stream.flush()
         os.fsync(stream.fileno())
@@ -253,11 +302,23 @@ class History:
         return data
 
     def archive_dir(self):
-        base = (
-            self.directory
-            or Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "upload-labs-mcp"
-        )
-        return Path(base) / "snapshots"
+        if self.directory is not None:
+            base = Path(self.directory)
+        elif sys.platform == "win32":
+            base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Upload Labs MCP"
+        else:
+            base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "upload-labs-mcp"
+        directory = base / "snapshots"
+        try:
+            info = directory.lstat()
+        except FileNotFoundError:
+            return directory
+        if (
+            not stat.S_ISDIR(info.st_mode)
+            or getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+        ):
+            raise OSError("Expected an archive directory without a symbolic link or reparse point")
+        return directory
 
     def save(self, snapshot_id, name=None):
         name = _archive_name(name)
@@ -268,8 +329,7 @@ class History:
         metadata = compact({"name": name, "captured_at": capture_time}).encode()
         directory = self.archive_dir()
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with (directory / ".lock").open("a") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with _archive_lock(directory):
             if _archive_usage(directory) + len(blob) + len(metadata) > ARCHIVE_LIMIT:
                 raise DomainError(
                     "archive_full", "Remove an exported snapshot to free archive space.", "archive"
@@ -312,7 +372,7 @@ class History:
                     info = entry.stat(follow_symlinks=False)
                 except FileNotFoundError:
                     continue
-                if not stat.S_ISREG(info.st_mode):
+                if not _is_regular(info):
                     continue
                 name, captured_at, valid = _read_metadata(path)
                 if not valid:

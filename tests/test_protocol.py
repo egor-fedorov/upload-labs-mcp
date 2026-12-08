@@ -3,13 +3,13 @@
 import asyncio
 import json
 import os
-import sys
 import tempfile
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from test_history import document
+from test_integration import CLI
 
 INFO = {"name": "wire-test", "version": "1"}
 MODERN = "2026-07-28"
@@ -64,7 +64,7 @@ class Wire:
 @asynccontextmanager
 async def running_wire(protocol, settings):
     p = await asyncio.create_subprocess_exec(
-        str(Path(sys.executable).with_name("upload-labs-mcp")),
+        str(CLI),
         env={**os.environ, "UPLOAD_LABS_MCP_SETTINGS": str(settings)},
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,

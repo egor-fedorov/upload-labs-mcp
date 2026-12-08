@@ -29,6 +29,7 @@ def save(path, enabled=True, port=51515):
 
 class DiscoveryTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("upload_labs_mcp.settings.WINDOWS", False))
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.data = self.home / "Data"
         self.root = self.data / "Steam"
@@ -66,15 +67,20 @@ class DiscoveryTests(unittest.TestCase):
         for contents in ("{", "[]", '{"enabled":true,"port":true}', '{"enabled":true,"port":3.5}'):
             settings.write_text(contents)
             self.assertEqual(self.resolve(settings=settings).error.stage, "settings")
+        self.assertEqual(self.resolve(settings=self.home).error.code, "invalid_config")
+
+    def test_fifo_returns_without_blocking(self):
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("POSIX named pipes")
         pipe = self.home / "fifo"
         os.mkfifo(pipe)
         self.assertEqual(self.resolve(settings=pipe).error.code, "invalid_config")
 
     def test_extra_library_stale_and_duplicate_installations(self):
         apps, game = install(self.root, executable=False)
-        extra = self.home / 'Game "Library"'
+        extra = self.home / ('Game "Library"' if os.name != "nt" else "Game Library")
         extra_apps, _ = install(extra)
-        escaped = str(extra).replace('"', '\\"')
+        escaped = str(extra).replace("\\", "\\\\").replace('"', '\\"')
         (apps / "libraryfolders.vdf").write_text(f'"libraryfolders" {{ "1" {{ "path" "{escaped}" }} }}')
         save(extra_apps / "compatdata/3606890" / SETTINGS)
         result = self.resolve()
@@ -86,6 +92,7 @@ class DiscoveryTests(unittest.TestCase):
         self.env["UPLOAD_LABS_MCP_STEAM_ROOT"] = str(extra)
         self.assertEqual(self.resolve().port, 51515)
 
+    @unittest.skipIf(os.name == "nt", "Linux Steam and Flatpak symlinks")
     def test_native_flatpak_and_symlinked_roots(self):
         flat = self.home / ".var/app/com.valvesoftware.Steam/data"
         install(flat / "Steam", windows=False)
@@ -104,6 +111,34 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(len(self.resolve().installs), 2)
         (game / "Upload Labs.exe").unlink()
         self.assertEqual(self.resolve().settings_source, "native")
+
+    def test_windows_steam_libraries_and_roaming_preferences(self):
+        self.enterContext(patch("upload_labs_mcp.settings.WINDOWS", True))
+        registered_root = self.home / "Steam installation"
+        self.enterContext(patch("upload_labs_mcp.settings._windows_steam_root", return_value=registered_root))
+        library = self.home / "Game library"
+        install(library)
+        apps = registered_root / "steamapps"
+        apps.mkdir(parents=True)
+        (apps / "libraryfolders.vdf").write_text(
+            '"libraryfolders" { "1" { "path" ' + json.dumps(str(library)) + " } }"
+        )
+        self.env.update({"APPDATA": str(self.data), "ProgramFiles(x86)": str(self.home / "Program Files")})
+        prefs = self.data / "Upload Labs" / FILENAME
+        save(prefs, False)
+        result = self.resolve()
+        self.assertEqual(result.installs[0].directory, library / "steamapps/common/Upload Labs")
+        self.assertEqual(result.installs[0].runtime, "windows")
+        self.assertEqual((result.settings, result.settings_source, result.enabled), (prefs, "windows", False))
+        self.assertEqual(result.port, 51515)
+        self.env["UPLOAD_LABS_MCP_STEAM_ROOT"] = str(self.root)
+        result = self.resolve()
+        self.assertEqual(result.installs, [])
+        self.assertEqual(result.settings, prefs)
+        self.assertFalse(result.enabled)
+        explicit = self.home / "override.json"
+        save(explicit, port=51516)
+        self.assertEqual(self.resolve(settings=explicit).port, 51516)
 
     def test_duplicate_archives_are_identified_by_manifest(self):
         apps, game = install(self.root)

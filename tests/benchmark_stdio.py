@@ -3,10 +3,10 @@
 import asyncio
 import json
 import os
-import sys
 import time
 from contextlib import asynccontextmanager
-from pathlib import Path
+
+from test_integration import CLI
 
 
 class Client:
@@ -40,7 +40,7 @@ class Client:
 @asynccontextmanager
 async def stdio(project, port):
     process = await asyncio.create_subprocess_exec(
-        str(Path(sys.executable).with_name("upload-labs-mcp")),
+        str(CLI),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         limit=1024 * 1024,

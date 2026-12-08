@@ -15,9 +15,14 @@ from zipfile import ZipFile
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+CLI = Path(sys.executable).with_name("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
 ROOT = Path(__file__).resolve().parents[1]
 STEAMAPPS = Path("Steam Library/steamapps")
-ROAMING = STEAMAPPS / "compatdata/3606890/pfx/drive_c/users/steamuser/AppData/Roaming"
+ROAMING = (
+    Path("AppData/Roaming")
+    if os.name == "nt"
+    else STEAMAPPS / "compatdata/3606890/pfx/drive_c/users/steamuser/AppData/Roaming"
+)
 
 
 def prepare_game(project):
@@ -42,7 +47,7 @@ def prepare_game(project):
         '"AppState" { "appid" "3606890" "installdir" "Upload Labs" }'
     )
     (steamapps / "libraryfolders.vdf").write_text(
-        f'"libraryfolders"\n{{\n"0"\n{{\n"path" "{library.parent}"\n}}\n}}\n'
+        f'"libraryfolders"\n{{\n"0"\n{{\n"path" "{library.parent.as_posix()}"\n}}\n}}\n'
     )
 
 
@@ -52,20 +57,19 @@ def free_port():
         return reservation.getsockname()[1]
 
 
+def client_env(project, port):
+    return {
+        "UPLOAD_LABS_MCP_PORT": str(port),
+        "XDG_DATA_HOME": str(project),
+        "XDG_STATE_HOME": str(project / "state"),
+        "APPDATA": str(project / ROAMING),
+        "LOCALAPPDATA": str(project / "AppData/Local"),
+        "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam"),
+    }
+
+
 def client_for(project, port):
-    return Client(
-        stdio_client(
-            StdioServerParameters(
-                command=str(Path(sys.executable).with_name("upload-labs-mcp")),
-                env={
-                    "UPLOAD_LABS_MCP_PORT": str(port),
-                    "XDG_DATA_HOME": str(project),
-                    "XDG_STATE_HOME": str(project / "state"),
-                    "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam"),
-                },
-            )
-        )
-    )
+    return Client(stdio_client(StdioServerParameters(command=str(CLI), env=client_env(project, port))))
 
 
 @contextmanager
@@ -74,6 +78,7 @@ def run_game(project, port):
         **os.environ,
         "UPLOAD_LABS_MCP_PORT": str(port),
         "XDG_DATA_HOME": str(project / ROAMING),
+        "APPDATA": str(project / ROAMING),
     }
     with (project / "godot.log").open("w") as log:
         process = subprocess.Popen(
@@ -101,10 +106,14 @@ async def stage(project, name):
     pending = project / "pending"
     pending.write_text(name)
     pending.replace(command)
-    async with asyncio.timeout(3):
-        while command.exists():
-            await asyncio.sleep(0.02)
-    return json.loads((project / "controls.json").read_text())
+    try:
+        async with asyncio.timeout(12):
+            while command.exists():
+                await asyncio.sleep(0.02)
+    except TimeoutError as exc:
+        output = (project / "godot.log").read_text(encoding="utf-8", errors="replace")
+        raise AssertionError(f"Godot did not finish {name!r}.\n{output[-4000:]}") from exc
+    return json.loads((project / "controls.json").read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
@@ -228,6 +237,19 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(status["supports_graph_ports"])
                 self.assertEqual(status["server_version"], version("upload-labs-mcp"))
                 self.assertEqual(status["mod_version"], status["server_version"])
+                doctor = await asyncio.create_subprocess_exec(
+                    str(CLI),
+                    "doctor",
+                    "--json",
+                    env={**os.environ, **client_env(project, port)},
+                    stdout=asyncio.subprocess.PIPE,
+                )
+                stdout, _ = await asyncio.wait_for(doctor.communicate(), timeout=20)
+                self.assertEqual(doctor.returncode, 0, stdout)
+                report = json.loads(stdout)
+                self.assertEqual((report["code"], report["port"]), ("ready", port))
+                self.assertEqual(report["settings_source"], "windows" if os.name == "nt" else "proton")
+                self.assertEqual(report["game"]["mod_version"], version("upload-labs-mcp"))
                 groups = await read("list_groups")
                 counts = {c["id"]: c["node_count"] for c in groups["categories"]}
                 self.assertEqual(
