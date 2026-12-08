@@ -115,6 +115,8 @@ Before settings are saved, the initial port is `37689` or the value of `UPLOAD_L
 
 ## Development
 
+Python 3.11 is the minimum supported version. CI tests the packaged server on Python 3.11, 3.14 and 3.15. To develop on Python 3.15, select it with `uv sync --locked --python 3.15`. Ruff and ty target 3.11 so changes stay compatible with the minimum version.
+
 Use uv to install the project and its development tools from the committed lockfile. Run the same lint, formatting and type checks as CI from the repository root.
 
 ```bash
