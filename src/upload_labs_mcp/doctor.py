@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import json
+import sys
 from importlib.metadata import version
 from pathlib import Path
 from zipfile import BadZipFile, ZipFile
@@ -12,7 +14,7 @@ from .settings import APP_ID, BridgeError, Connection, Installation, resolve_con
 
 _MOD_IDS = ("EgorFedorov-UploadLabsMCP", "Egorf-UploadLabsMCP")
 _FIXES = {
-    "disabled": "Turn on Enable MCP Server in Settings → Preferences.",
+    "disabled": "Turn on Enable MCP Server in Settings > Preferences.",
     "not_listening": "Start Upload Labs, open Preferences and check the listening port.",
     "timeout": "Wait for the game to finish loading, then retry doctor.",
     "loading": "Load a desktop and run doctor again.",
@@ -166,8 +168,10 @@ def _report(conn: Connection) -> dict:
 def run(settings: Path | None, as_json: bool) -> int:
     report = asyncio.run(diagnose(settings))
     if as_json:
-        print(json.dumps(report, indent=2, ensure_ascii=False))
+        print(json.dumps(report, indent=2))
     else:
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(errors="backslashreplace")
         print(f"Upload Labs MCP {report['server_version']} (SDK {report['sdk_version']})")
         for install in report["installations"]:
             print(f"Game: {install['runtime']} build {install['build']} at {install['game_directory']}")

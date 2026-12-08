@@ -194,14 +194,20 @@ class CommandLineTests(unittest.TestCase):
     def test_version_and_settings_on_either_side_of_doctor(self):
         cli = Path(sys.executable).with_name("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
         with tempfile.TemporaryDirectory() as work:
-            settings = Path(work) / FILENAME
+            settings = Path(work) / "настройки.json"
             save(settings, False)
             args = ["--settings", str(settings)]
+            env = {**os.environ, "PYTHONIOENCODING": "cp1252"}
             for command in (["doctor", *args], [*args, "doctor"]):
-                result = subprocess.run([cli, *command, "--json"], cwd=work, capture_output=True, timeout=15)
+                result = subprocess.run(
+                    [cli, *command, "--json"], cwd=work, env=env, capture_output=True, timeout=15
+                )
                 self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertTrue(result.stdout, result.stderr)
                 report = json.loads(result.stdout)
                 self.assertEqual((report["code"], report["settings_file"]), ("disabled", str(settings)))
+            human = subprocess.run([cli, "doctor", *args], cwd=work, env=env, capture_output=True, timeout=15)
+            self.assertIn(b"disabled.", human.stdout, human.stderr)
             info = subprocess.check_output([cli, "--version"], cwd=work, timeout=15)
             self.assertEqual(info.decode().strip(), f"upload-labs-mcp {version('upload-labs-mcp')}")
 
