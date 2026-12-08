@@ -33,6 +33,37 @@ LOCAL = types.ToolAnnotations(read_only_hint=False, destructive_hint=False, open
 Budget = Literal["normal", "extended"]
 
 
+class UploadLabsServer(MCPServer):
+    """Validate continuation arguments before SDK defaults can hide explicit fields."""
+
+    def __init__(self, *args, history: History, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.history = history
+
+    async def call_tool(self, name, arguments, context=None):
+        paged = {"query_graph", "compare_snapshots", "diagnose", "observe", "list_archives"}
+        if name in paged and arguments.get("cursor") is not None:
+            allowed = {"cursor", "action"} if name == "observe" else {"cursor"}
+            if (
+                not arguments["cursor"]
+                or arguments.keys() != allowed
+                or (name == "observe" and arguments.get("action") != "read")
+            ):
+                hint = (
+                    "Continue with a nonempty cursor and action=read."
+                    if name == "observe"
+                    else "Continue with a nonempty cursor alone."
+                )
+                return _failure(DomainError("bad_request", hint, "input"))
+        if name == "observe" and "capture_budget" in arguments:
+            return _failure(DomainError("bad_request", "Observations always use the normal budget.", "input"))
+        with self.history.pending_handles() as commit_handles:
+            result = await super().call_tool(name, arguments, context)
+            if isinstance(result, types.CallToolResult) and not result.is_error:
+                commit_handles()
+            return result
+
+
 class WatchPage(ObservationInfo):
     next_cursor: str | None = None
     records: list[dict] = []
@@ -51,15 +82,15 @@ class Analytics:
     async def capture_doc(self, scope, budget):
         return await self.request("capture_snapshot", **scope, budget=budget)
 
-    async def resolve(self, snapshot_id, scope, budget="normal"):
-        if snapshot_id:
-            if scope is not None or budget != "normal":
+    async def resolve(self, snapshot_id, scope, budget=None):
+        if snapshot_id is not None:
+            if scope is not None or budget is not None:
                 raise DomainError(
                     "bad_request", "Select a retained snapshot or request a fresh scope.", "input"
                 )
             ref = self.history.reference(snapshot_id)
         else:
-            doc = await self.capture_doc((scope or Scope()).wire(), budget)
+            doc = await self.capture_doc((scope or Scope()).wire(), budget or "normal")
             ref = self.history.capture(doc, "live_capture")
         doc, _ = self.history.get(ref["snapshot_id"], "snapshot")
         return ref, doc
@@ -77,18 +108,37 @@ class Analytics:
                 entry.size += size
         return index
 
-    async def compare(self, before, after):
+    async def compare(self, before, after, capture_budget=None):
         left, _ = self.history.get(before, "snapshot")
         if after is None:
             scope = {k: v for k, v in left["scope"].items() if k in Scope.model_fields}
-            ref, right = await self.resolve(None, Scope.model_validate(scope))
-            after = ref["snapshot_id"]
+            right = await self.capture_doc(Scope.model_validate(scope).wire(), capture_budget or "normal")
         else:
+            if capture_budget is not None:
+                raise DomainError("bad_request", "A capture budget applies only to a new snapshot.", "input")
             right, _ = self.history.get(after, "snapshot")
+        changes = analysis.compare_data(left, right)
+        if after is None:
+            after = self.history.capture(right, "live_capture")["snapshot_id"]
         return self.history.page(
-            {**analysis.compare_data(left, right), "before_id": before, "after_id": after},
-            tool="compare_snapshots",
+            {**changes, "before_id": before, "after_id": after}, tool="compare_snapshots"
         )
+
+
+def _failure(exc: Exception) -> types.CallToolResult:
+    code = getattr(exc, "reason", None) or getattr(exc, "code", None)
+    code = code or ("archive_io" if isinstance(exc, OSError) else "config_invalid")
+    value = {
+        "error": {
+            "code": code,
+            "stage": getattr(exc, "stage", "connection" if isinstance(exc, BridgeError) else "analysis"),
+            "retryable": code in {"timeout", "scene_loading", "not_listening", "capture_busy"},
+            "hint": str(exc)[:700],
+        }
+    }
+    return types.CallToolResult(
+        is_error=True, content=[types.TextContent(type="text", text=compact(value))], structured_content=value
+    )
 
 
 async def outcome(operation, model):
@@ -102,22 +152,10 @@ async def outcome(operation, model):
             raise DomainError(
                 "invalid_result", "The analysis produced an invalid response.", "output"
             ) from exc
-        value, failed = {"data": data}, False
+        value = {"data": data}
     except (DomainError, analysis.AnalysisError, BridgeError, OSError) as exc:
-        code = getattr(exc, "reason", None) or getattr(exc, "code", None)
-        code = code or ("archive_io" if isinstance(exc, OSError) else "config_invalid")
-        hint = str(exc)[:700]
-        value = {
-            "error": {
-                "code": code,
-                "stage": getattr(exc, "stage", "connection" if isinstance(exc, BridgeError) else "analysis"),
-                "retryable": code in {"timeout", "scene_loading", "not_listening", "capture_busy"},
-                "hint": hint,
-            }
-        }
-        failed = True
+        return _failure(exc)
     return types.CallToolResult(
-        is_error=failed,
         content=[types.TextContent(type="text", text=compact(value))],
         structured_content=value,
     )
@@ -145,11 +183,7 @@ def register(mcp: MCPServer, api: Analytics):
             if action == "capture" and snapshot_id is None and archive_id is None:
                 await ctx.report_progress(0, 1, "Waiting for a completed simulation tick")
                 ref, _ = await api.resolve(None, scope, budget)
-                try:
-                    await ctx.report_progress(1, 1, "Snapshot captured")
-                except BaseException:
-                    api.history.entries.pop(ref["snapshot_id"], None)
-                    raise
+                await ctx.report_progress(1, 1, "Snapshot captured")
                 return ref
             if scope is None and budget == "normal":
                 if action == "save" and snapshot_id and archive_id is None:
@@ -178,10 +212,6 @@ def register(mcp: MCPServer, api: Analytics):
 
         async def run():
             if cursor is not None:
-                if query is not None:
-                    raise DomainError(
-                        "bad_request", "Continue this archive search with its cursor alone.", "input"
-                    )
                 return api.history.page(cursor=cursor, tool="list_archives")
             cancelled = Event()
             try:
@@ -208,17 +238,19 @@ def register(mcp: MCPServer, api: Analytics):
         max_depth: Annotated[int, Field(ge=0, le=12)] = 3,
         max_nodes: Annotated[int, Field(ge=1, le=500)] = 50,
         max_edges: Annotated[int, Field(ge=1, le=2000)] = 256,
+        capture_budget: Budget | None = None,
         cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[QueryPage]]:
         """Search, summarize, inspect nodes, trace a resource or find a directed path in one snapshot.
         Use resources to count selected ports and physical wires by resource. Pass a resource ID for endpoints
         and transfer eligibility at the sampled tick.
-        Use scope.node_ids with radius for a local neighborhood. Continue a result with its cursor alone.
+        Use scope.node_ids with radius for a local neighborhood. A manual live read accepts capture_budget.
+        Continue a result with its cursor alone.
         complete describes search coverage; next_cursor continues display of the computed records.
         """
 
         async def run():
-            if cursor:
+            if cursor is not None:
                 return api.history.page(cursor=cursor)
             if mode == "nodes" and not node_ids or mode in {"trace", "path"} and not node_id:
                 raise DomainError("bad_request", "Select the start node or set of node IDs first.", "input")
@@ -232,7 +264,7 @@ def register(mcp: MCPServer, api: Analytics):
                 selected = Scope(node_ids=[node_id], radius=max_depth, include_neighbors=True)
             elif snapshot_id is None and selected is None and mode == "nodes" and node_ids:
                 selected = Scope(node_ids=node_ids)
-            ref, doc = await api.resolve(snapshot_id, selected)
+            ref, doc = await api.resolve(snapshot_id, selected, capture_budget)
             index = api.indexed(ref, doc)
             if local_walk and mode == "path" and target_id and target_id not in index.nodes:
                 return api.history.page(
@@ -267,18 +299,22 @@ def register(mcp: MCPServer, api: Analytics):
 
     @mcp.tool(annotations=READ)
     async def compare_snapshots(
-        before: str | None = None, after: str | None = None, cursor: str | None = None
+        before: str | None = None,
+        after: str | None = None,
+        capture_budget: Budget | None = None,
+        cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[DifferencePage]]:
         """Compare a baseline with a compatible snapshot or capture its current scope again.
         Reports topology, group membership, settings, measurements and diagnostic changes.
+        A manual capture of the current scope accepts capture_budget.
         """
 
         async def run():
-            if cursor:
+            if cursor is not None:
                 return api.history.page(cursor=cursor, tool="compare_snapshots")
             if not before:
                 raise DomainError("bad_request", "Provide a baseline snapshot ID.", "input")
-            return await api.compare(before, after)
+            return await api.compare(before, after, capture_budget)
 
         return await outcome(run(), DifferencePage)
 
@@ -297,11 +333,7 @@ def register(mcp: MCPServer, api: Analytics):
         """Start bounded real-time sampling, read its measurements, or stop it. Watches belong to this MCP process."""
 
         async def run():
-            if cursor:
-                if action != "read" or scope is not None or watch_id is not None:
-                    raise DomainError(
-                        "bad_request", "Continue with the cursor and read action alone.", "input"
-                    )
+            if cursor is not None:
                 return api.history.page(cursor=cursor, tool="observe")
             if action == "start" and not watch_id:
                 await ctx.report_progress(0, 1, "Waiting for the first observation")
@@ -323,23 +355,25 @@ def register(mcp: MCPServer, api: Analytics):
         watch_id: str | None = None,
         before: str | None = None,
         budget: dict[str, float] | None = None,
+        capture_budget: Budget | None = None,
         cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[DiagnosisPage]]:
         """Explain measured constraints, idle states and available upgrades with evidence.
         Use watch_id for sampled persistence. A budget maps in-game currency IDs to spending limits.
+        capture_budget controls the cost of a single manual live read.
         """
 
         async def run():
-            if cursor:
+            if cursor is not None:
                 return api.history.page(cursor=cursor, tool="diagnose")
-            if watch_id:
-                if any(v is not None for v in (snapshot_id, scope, before, budget)):
+            if watch_id is not None:
+                if any(v is not None for v in (snapshot_id, scope, before, budget, capture_budget)):
                     raise DomainError(
                         "bad_request", "Pass a watch ID alone to explain its observations.", "input"
                     )
                 return api.history.page(api.watches.report(watch_id, findings_only=True), tool="diagnose")
-            ref, doc = await api.resolve(snapshot_id, scope)
-            base = api.history.get(before, "snapshot")[0] if before else None
+            base = api.history.get(before, "snapshot")[0] if before is not None else None
+            ref, doc = await api.resolve(snapshot_id, scope, capture_budget)
             return api.history.page(
                 {**analysis.diagnose_data(doc, before=base, budget=budget), "snapshot": ref}, tool="diagnose"
             )

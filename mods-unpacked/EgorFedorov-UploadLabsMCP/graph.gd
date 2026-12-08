@@ -71,7 +71,7 @@ static func filtered_graph(windows: Node, entries: Dictionary, request: Dictiona
 	return {"result": snapshot(windows, entries, selection.selected, neighbors, include_ports)}
 
 
-static func select_windows(windows: Node, entries: Dictionary, request: Dictionary, group_members: Variant = null, candidates: Variant = null, capture = null) -> Dictionary:
+static func select_windows(windows: Node, entries: Dictionary, request: Dictionary, candidates: Variant = null, capture = null) -> Dictionary:
 	for key in ["categories", "group_ids"]:
 		if not request.has(key):
 			continue
@@ -92,21 +92,17 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 	var group_ids: Array = request.get("group_ids", [])
 	if not group_ids.is_empty():
 		var frames := {}
-		if group_members == null:
-			for window in windows.get_children():
-				if not window.is_queued_for_deletion() and _is_frame(window):
-					frames[str(window.get_instance_id())] = window
+		for window in windows.get_children():
+			if not window.is_queued_for_deletion() and _is_frame(window):
+				frames[str(window.get_instance_id())] = window
 		for id in group_ids:
-			if not (frames if group_members == null else group_members).has(id):
+			if not frames.has(id):
 				return _filter_error("group_not_found", "Node Group '%s' is unavailable." % id)
-			if group_members != null:
-				members.merge(group_members[id])
-			else:
-				var frame: Node = frames[id]
-				for member in frame.get_selection():
-					# The game selects the frame itself when moving it with its contents.
-					if member != frame:
-						members[member] = true
+			var frame: Node = frames[id]
+			for member in frame.get_selection():
+				# The game selects the frame itself when moving it with its contents.
+				if member != frame:
+					members[member] = true
 
 	var selected := {}
 	var visited := 0

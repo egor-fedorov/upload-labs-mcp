@@ -120,45 +120,55 @@ func capture(windows: Node, scope: Dictionary, budget: String, stamp: Dictionary
 		candidates = windows.get_children()
 	if not reserve(candidates.size()):
 		return failure
-	var frame_members := {}
-	var frame_names := {}
-	if frames == null:
-		# Cold start before incremental indexing finishes. Strict time limits still apply.
-		frames = windows.get_children() if scope.has("node_ids") else candidates
-	for window: Node in frames:
-		if window.is_queued_for_deletion() or not Graph._is_frame(window):
-			continue
-		var frame_id := str(window.get_instance_id())
-		var members := {}
-		if _script_is(window, "res://scenes/windows/window_group.gd"):
-			# Stock get_selection uses this geometry on selectable nodes. Only candidates can enter the returned scope.
-			var rect: Rect2 = window.get_rect().grow(20)
-			if not reserve(candidates.size()):
-				return failure
-			for member in candidates:
-				if member != window and member is Control and member.is_in_group("selectable") and rect.encloses(member.get_rect()):
-					members[member] = true
-		else:
-			# Modded frames supply their own membership semantics.
-			var selection = window.get_selection()
-			if not selection is Array:
-				return error("adapter_incompatible", "Node Group selection is not an array.")
-			if not reserve(selection.size()):
-				return failure
-			for member in selection:
-				if typeof(member) == TYPE_OBJECT and is_instance_valid(member) and member is Node and member != window and member.get_parent() == windows and not member.is_queued_for_deletion():
-					members[member] = true
-		frame_members[frame_id] = members
-		frame_names[frame_id] = Graph._display_name(window)
-	var selection := Graph.select_windows(windows, entries, scope, frame_members, candidates, self)
+	# Category and neighborhood filters are independent of frame geometry.
+	var selection := Graph.select_windows(windows, entries, {"categories": scope.categories} if scope.has("categories") else {}, candidates, self)
 	if selection.has("error"):
 		return selection
 	var selected: Dictionary = selection.selected
+	var eligible: Array = selected.values()
+	var by_id := {}
+	if frames == null:
+		frames = windows.get_children() if scope.has("node_ids") else candidates
+	var visited := 0
+	for window: Node in frames:
+		visited += 1
+		if visited % 32 == 0 and not in_time():
+			return failure
+		if not window.is_queued_for_deletion() and Graph._is_frame(window):
+			by_id[str(window.get_instance_id())] = window
+
+	var requested: Dictionary = {}
+	if scope.has("group_ids"):
+		var union := {}
+		for id in scope.group_ids:
+			if not by_id.has(id):
+				return Graph._filter_error("group_not_found", "Node Group '%s' is unavailable." % id)
+			var members := _member_ids(by_id[id], eligible, selected)
+			if not failure.is_empty():
+				return failure
+			requested[id] = members
+			for member_id in members:
+				union[member_id] = true
+		# Preserve the original window order when selected frames overlap.
+		for id in selected.keys():
+			if not union.has(id):
+				selected.erase(id)
+		eligible = selected.values()
 	var graph := stamp.duplicate()
 	graph.scope = scope
 	graph.nodes = []
 	graph.connections = []
 	graph.groups = []
+	var whole_desktop := not (scope.has("group_ids") or scope.has("categories") or scope.has("node_ids"))
+	for id in by_id:
+		if not in_time():
+			return failure
+		var frame: Node = by_id[id]
+		var members: Array = requested[id] if requested.has(id) else _member_ids(frame, eligible, selected)
+		if not failure.is_empty():
+			return failure
+		if not members.is_empty() or selected.has(id) or requested.has(id) or whole_desktop:
+			graph.groups.append({"id": id, "name": Graph._display_name(frame), "members": members})
 	var external := {}
 	for w in selected.values():
 		if not reserve(1):
@@ -170,18 +180,44 @@ func capture(windows: Node, scope: Dictionary, budget: String, stamp: Dictionary
 			return failure
 		graph.nodes.append(Graph.node_summary(instance_from_id(int(id)), entries))
 	graph.external_node_ids = external.keys()
-	for id in frame_members:
-		var members := []
-		for member: Node in frame_members[id]:
-			var member_id := str(member.get_instance_id())
-			if selected.has(member_id):
-				members.append(member_id)
-		if not members.is_empty() or selected.has(id) or id in scope.get("group_ids", []) or not (scope.has("group_ids") or scope.has("categories") or scope.has("node_ids")):
-			graph.groups.append({"id": id, "name": frame_names[id], "members": members})
 	if not in_time():
 		return failure
 	graph.capture_us = Time.get_ticks_usec() - start
 	return {"result": graph}
+
+
+func _member_ids(frame: Node, eligible: Array, selected: Dictionary) -> Array:
+	var result := []
+	if _script_is(frame, "res://scenes/windows/window_group.gd"):
+		var rect: Rect2 = frame.get_rect().grow(20)
+		if not reserve(eligible.size()):
+			return result
+		for i in eligible.size():
+			if i % 32 == 0 and not in_time():
+				return result
+			var node: Node = eligible[i]
+			if node != frame and node is Control and node.is_in_group("selectable") and rect.encloses(node.get_rect()):
+				result.append(str(node.get_instance_id()))
+	else:
+		# Modded frames supply their own membership semantics and can repeat members.
+		var selection = frame.get_selection()
+		if not selection is Array:
+			failure = error("adapter_incompatible", "Node Group selection is not an array.")
+			return result
+		if not reserve(selection.size()):
+			return result
+		var seen := {}
+		var windows := frame.get_parent()
+		for i in selection.size():
+			if i % 32 == 0 and not in_time():
+				return result
+			var member = selection[i]
+			if typeof(member) == TYPE_OBJECT and is_instance_valid(member) and member is Node and member != frame:
+				var id := str(member.get_instance_id())
+				if selected.has(id) and not seen.has(id) and member.get_parent() == windows and not member.is_queued_for_deletion():
+					seen[id] = true
+					result.append(id)
+	return result
 
 
 func _neighborhood(windows: Node, ids: Array, radius: int) -> Dictionary:

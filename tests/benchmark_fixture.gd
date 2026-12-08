@@ -51,7 +51,7 @@ func _process(delta: float) -> bool:
 			globals.desktop.free()
 		make_desktop()
 		match shape:
-			"ring", "overlap":
+			"ring", "overlap", "frames":
 				make_ring(count)
 			"chain", "hub":
 				var origin: Port
@@ -65,21 +65,41 @@ func _process(delta: float) -> bool:
 		report.local_id = str(windows.get_child(count - 1).get_instance_id())
 		report.second_id = str(windows.get_child(count - 2).get_instance_id())
 		report.group_ids = []
-		if shape == "overlap":
+		if shape in ["overlap", "frames"]:
 			for i in count:
 				var child := windows.get_child(i) as Control
 				child.add_to_group("selectable")
 				child.position.x = i
 				child.size = Vector2.ONE
-			for i in 2:
+				if shape == "frames" and i < 12:
+					child.set("window", "payload")
+			var frame_count := int(parts[3]) if shape == "frames" else 2
+			for i in frame_count:
 				var frame := preload("res://scenes/windows/window_group.gd").new()
 				frame.name = "Frame%d" % i
 				frame.window = "group"
 				frame.custom_name = "Benchmark"
-				frame.position.x = i * count * 0.3
+				frame.position.x = i if shape == "frames" else i * count * 0.3
 				frame.size = Vector2(count * 0.7, 42)
 				windows.add_child(frame)
 				report.group_ids.append(str(frame.get_instance_id()))
+			if shape == "frames":
+				var expected := {}
+				var nodes := {}
+				for i in 12:
+					var window := windows.get_child(i)
+					nodes[str(window.get_instance_id())] = true
+				for frame: Node in windows.get_children():
+					if frame.is_in_group("selectable"):
+						continue
+					var members := []
+					for member: Node in frame.get_selection():
+						var id := str(member.get_instance_id())
+						if nodes.has(id):
+							members.append(id)
+					if not members.is_empty():
+						expected[str(frame.get_instance_id())] = members
+				report.expected_groups = expected
 	FileAccess.open("res://controls.json", FileAccess.WRITE).store_string(JSON.stringify(report))
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
 	return false

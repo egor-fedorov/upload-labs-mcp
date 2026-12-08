@@ -198,7 +198,7 @@ def _windows_data(env: Mapping[str, str], home: Path | None) -> Path:
 
 def discover(env: Mapping[str, str], home: Path | None, issues: list[str]) -> list[Installation]:
     override = env.get("UPLOAD_LABS_MCP_STEAM_ROOT")
-    flatpak = None
+    sandbox_roots: dict[Path, Path] = {}
     if WINDOWS:
         data = _windows_data(env, home)
         if override:
@@ -212,21 +212,19 @@ def discover(env: Mapping[str, str], home: Path | None, issues: list[str]) -> li
                 roots.insert(0, (registered, data))
     else:
         home = home or Path.home()
-        data = Path(env.get("XDG_DATA_HOME", str(home / ".local/share")))
+        data = Path(env.get("XDG_DATA_HOME") or home / ".local/share")
         flatpak = home / ".var/app/com.valvesoftware.Steam"
+        snap_data = home / "snap/steam/common/.local/share"
+        sandbox_roots = {
+            flatpak / "data/Steam": flatpak / "data",
+            flatpak / ".local/share/Steam": flatpak / ".local/share",
+            snap_data / "Steam": snap_data,
+        }
         if override:
             root = Path(override).expanduser()
-            user_data = (
-                root.parent if root in {flatpak / "data/Steam", flatpak / ".local/share/Steam"} else data
-            )
-            roots = [(root, user_data)]
+            roots = [(root, sandbox_roots.get(root, data))]
         else:
-            roots = [
-                (data / "Steam", data),
-                (home / ".steam/steam", data),
-                (flatpak / "data/Steam", flatpak / "data"),
-                (flatpak / ".local/share/Steam", flatpak / ".local/share"),
-            ]
+            roots = [(data / "Steam", data), (home / ".steam/steam", data), *sandbox_roots.items()]
     installs = []
     visited = set()
     for root, user_data in roots:
@@ -235,9 +233,8 @@ def discover(env: Mapping[str, str], home: Path | None, issues: list[str]) -> li
         except (OSError, RuntimeError) as exc:
             issues.append(f"Cannot resolve {root}: {exc}")
             continue
-        if flatpak is not None and owner.is_relative_to(flatpak) and owner.name == "Steam":
-            # A host Steam alias may point straight into the Flatpak data mount.
-            user_data = owner.parent
+        # The host Steam alias can resolve into a sandboxed Steam install.
+        user_data = sandbox_roots.get(owner, user_data)
         for location in _libraries(root, issues):
             try:
                 canonical = location.resolve()

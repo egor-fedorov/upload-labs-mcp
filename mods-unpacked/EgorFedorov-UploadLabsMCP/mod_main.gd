@@ -108,6 +108,7 @@ var pager := Pager.new()
 var clock := CaptureClock.new()
 var encodings: Array[Encoding] = []
 var last_capture_frame := -1
+var last_request_ms := -1
 var mod_version: String
 var listener := TCPServer.new()
 var clients: Array[Client] = []
@@ -204,8 +205,10 @@ func _on_node_added(node: Node) -> void:
 func _attach_panel(container) -> void:
 	if not is_instance_valid(container) or container.has_node("MCPServerSettings"):
 		return
-	var panel := SettingsPanel.instantiate()
+	var panel = SettingsPanel.instantiate()
 	container.add_child(panel)
+	panel.configure(mod_version, SETTINGS_FILE)
+	panel.get_node("ActivityTimer").timeout.connect(func(): panel.show_activity(last_request_ms))
 	var links: Node = container.get_node_or_null("Links")
 	if links:
 		container.move_child(panel, links.get_index())
@@ -249,6 +252,7 @@ func _apply_panel(panel: Node, enabled: bool, read_port: bool) -> void:
 func _show_error(panel: Node, message: String) -> void:
 	var status_label: Label = panel.get_node("Status")
 	status_label.text = "Listening on 127.0.0.1:%d" % port if listener.is_listening() else "Bridge disabled"
+	panel.show_activity(last_request_ms)
 	var label: Label = panel.get_node("Error")
 	label.text = message
 	label.visible = not message.is_empty()
@@ -307,6 +311,8 @@ func _service(client: Client, now: int) -> bool:
 			response = _error("bad_request", "Request exceeds the size limit.")
 		elif end >= 0:
 			response = _dispatch(client.request.slice(0, end).get_string_from_utf8(), client)
+			if response.get("error", {}).get("code", "") not in ["bad_request", "unknown_method", "protocol_mismatch"]:
+				last_request_ms = now
 			if response.is_empty():
 				return true
 		else:
@@ -342,14 +348,12 @@ func _capture_waiting() -> void:
 	last_capture_frame = Engine.get_process_frames()
 	var start := Time.get_ticks_usec()
 	clock.sync(get_tree())
-	var issue := clock.issue()
+	var issue := clock.post_tick_issue()
 	var response: Dictionary
 	if first.desktop != clock.desktop_id:
 		response = _error("stale_session", "The desktop changed while waiting for a tick.")
 	elif not issue.is_empty():
 		response = {"error": issue}
-	elif not clock.check_listeners():
-		response = _error("consistency_unavailable", "A deferred tick listener prevents a verified post-tick capture.")
 	else:
 		response = CaptureModel.new().capture(Graph.active_windows(get_tree()), first.scope, first.budget,
 			clock.stamp(), clock.frames(), start)
@@ -374,7 +378,7 @@ func _dispatch(line: String, client: Client = null) -> Dictionary:
 	match request.get("method"):
 		"get_status":
 			clock.sync(get_tree())
-			var issue := clock.issue()
+			var issue := clock.post_tick_issue()
 			return {"result": {
 				"status": "loading" if windows == null else "ready",
 				"mod_version": mod_version,
@@ -384,6 +388,8 @@ func _dispatch(line: String, client: Client = null) -> Dictionary:
 				"supports_snapshots": issue.is_empty(),
 				"schema_version": 1, "session_id": clock.session_id, "desktop_id": clock.desktop_id,
 				"adapter_state": issue.get("code", "ready"),
+				"adapter_message": issue.get("message"),
+				"expected_game_version": CaptureClock.VERSION,
 				"capabilities": {"post_tick_snapshot": issue.is_empty(), "resource_catalog": true},
 				"game_version": ProjectSettings.get_setting("application/config/version", ""),
 			}}
@@ -435,6 +441,7 @@ func _exit_tree() -> void:
 
 
 func _stop_listening() -> void:
+	last_request_ms = -1
 	listener.stop()
 	pager.clear()
 	clock.clear()

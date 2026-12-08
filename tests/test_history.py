@@ -10,6 +10,7 @@ from unittest.mock import patch
 from upload_labs_mcp.contracts import DomainError
 from upload_labs_mcp.history import PAGE_LIMIT, History, compact, wire_size
 from upload_labs_mcp.observation import Observations
+from upload_labs_mcp.service import Analytics, UploadLabsServer, register
 
 
 def document(tick=1):
@@ -211,6 +212,63 @@ class HistoryTests(unittest.TestCase):
             h.page({"records": [{"text": "x" * 16384}]})
         with self.assertRaises(DomainError):
             History(memory_limit=100).capture(document(), "live_capture")
+
+
+class AnalysisRetentionTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.captures = 0
+
+        async def bridge(method, **params):
+            self.assertEqual(method, "capture_snapshot")
+            self.captures += 1
+            return document(self.captures + 1)
+
+        self.api = Analytics(bridge)
+        self.store = self.api.history
+        self.server = UploadLabsServer("retention test", history=self.store)
+        register(self.server, self.api)
+        self.addAsyncCleanup(self.api.close)
+
+    async def test_failed_comparisons_and_diagnostics_do_not_consume_quota(self):
+        for tool in ("compare_snapshots", "diagnose"):
+            reply = await self.server.call_tool(tool, {"before": "missing"})
+            self.assertEqual(reply.structured_content["error"]["code"], "snapshot_expired")
+        self.assertEqual(self.captures, 0)
+        baseline = self.store.capture({**document(), "session_id": "previous"}, "imported")["snapshot_id"]
+        for _ in range(17):
+            for tool in ("compare_snapshots", "diagnose"):
+                reply = await self.server.call_tool(tool, {"before": baseline})
+                self.assertEqual(reply.structured_content["error"]["code"], "stale_session")
+        self.assertEqual(self.captures, 34)
+        self.assertEqual(list(self.store.entries), [baseline])
+
+        # Force output-model validation to fail after pagination has allocated a cursor.
+        bad = {"mode": "unknown", "records": [{"text": "x" * 100} for _ in range(100)]}
+        with patch("upload_labs_mcp.service.analysis.query_graph_data", return_value=bad):
+            reply = await self.server.call_tool("query_graph", {})
+        self.assertEqual(reply.structured_content["error"]["code"], "invalid_result")
+        self.assertEqual(list(self.store.entries), [baseline])
+
+    async def test_cancel_after_capture_preserves_concurrent_success(self):
+        held = asyncio.Event()
+
+        async def progress(_ctx, completed, *_):
+            if completed == 1:
+                held.set()
+                await asyncio.Event().wait()
+
+        with patch("upload_labs_mcp.service.Context.report_progress", progress):
+            task = asyncio.create_task(self.server.call_tool("snapshot", {}))
+            try:
+                await asyncio.wait_for(held.wait(), 3)
+                kept = await self.server.call_tool("query_graph", {})
+                kept_id = kept.structured_content["data"]["snapshot"]["snapshot_id"]
+                self.assertEqual(len(self.store.entries), 2)
+            finally:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+            self.assertTrue(task.cancelled())
+            self.assertEqual(list(self.store.entries), [kept_id])
 
 
 class WatchTests(unittest.IsolatedAsyncioTestCase):

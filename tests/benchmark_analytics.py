@@ -15,6 +15,8 @@ from pathlib import Path
 from benchmark_stdio import stdio
 from test_integration import ROOT, free_port, prepare_game, run_game, stage
 
+from upload_labs_mcp.transport import WireError, request_at
+
 SHAPES = ("chain", "ring", "hub", "overlap")
 SIZES = (50, 200, 1000, 5000)
 BOUNDED_ERRORS = {"capture_budget_exceeded", "snapshot_too_large", "capture_too_large", "capacity_exceeded"}
@@ -222,7 +224,52 @@ async def measure(project, port, shape, count, clients):
     return bool(held)
 
 
-async def run(project, full):
+async def frame_profile(project, port, *, compare_old=False):
+    """Time the real post-tick callback, including refusals, on category-filtered frames."""
+    categories = ["hacking"]
+    for frame_count in (20, 80):
+        controls = await stage(project, f"bench frames 1000 {frame_count}")
+        graph = await request_at(port, "get_detailed_graph", categories=categories, include_neighbors=True)
+        reference_nodes = sorted(n["id"] for n in graph["nodes"])
+        expected_groups = {key: sorted(ids) for key, ids in controls["expected_groups"].items()}
+        assert len(reference_nodes) - len(graph["external_node_ids"]) == 12
+        for budget in ("normal", "extended"):
+            failures = {}
+            await stage(project, "bench profile_start")
+            for _ in range(20):
+                try:
+                    doc = await request_at(
+                        port, "capture_snapshot", categories=categories, include_neighbors=True, budget=budget
+                    )
+                except WireError as exc:
+                    if exc.code not in BOUNDED_ERRORS or (budget == "extended" and not compare_old):
+                        raise
+                    failures[exc.code] = failures.get(exc.code, 0) + 1
+                else:
+                    assert sorted(n["id"] for n in doc["nodes"]) == reference_nodes
+                    assert doc["connections"] == graph["connections"]
+                    assert {g["id"]: sorted(g["members"]) for g in doc["groups"]} == expected_groups
+            active = sorted((await stage(project, "bench profile_end"))["active_us"])
+            assert len(active) == 20
+            print(
+                json.dumps(
+                    {
+                        "shape": "category_frames",
+                        "windows": 1000,
+                        "frames": frame_count,
+                        "selected": 12,
+                        "budget": budget,
+                        "samples": len(active),
+                        "failures": failures,
+                        "active_tick_p50_ms": statistics.median(active) / 1000,
+                        "active_tick_p95_ms": active[math.ceil(0.95 * len(active)) - 1] / 1000,
+                    }
+                ),
+                flush=True,
+            )
+
+
+async def run(project, full, frames_only):
     port = free_port()
     checks = (
         [(s, n) for s in SHAPES for n in SIZES]
@@ -232,6 +279,9 @@ async def run(project, full):
     exercised = False
     with run_game(project, port):
         await stage(project, "on")
+        await frame_profile(project, port, compare_old=frames_only)
+        if frames_only:
+            return
         for shape in SHAPES:
             # Release retained snapshots and watchers between independent topologies.
             async with stdio(project, port) as first, stdio(project, port) as second:
@@ -247,6 +297,9 @@ def main():
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--quick", action="store_true", help="four representative shape/size pairs (default)")
     modes.add_argument("--full", action="store_true", help="all sixteen shape/size pairs")
+    modes.add_argument(
+        "--frames", action="store_true", help="compare category-filtered frame capture in old and new builds"
+    )
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         project = Path(tmp)
@@ -259,7 +312,7 @@ def main():
             f"ZIP={os.environ.get('UPLOAD_LABS_TEST_MOD_ZIP', '(source tree)')}",
             flush=True,
         )
-        asyncio.run(run(project, args.full))
+        asyncio.run(run(project, args.full, args.frames))
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ var tick := 0
 var timer: Timer
 var tick_source: Node
 var tree: SceneTree
-var rebooting := false
+var reboot_desktop := -1
 var indexed_windows: Node
 var candidates := {}
 var pending_index := []
@@ -30,7 +30,7 @@ func clear() -> void:
 	if is_instance_valid(tick_source):
 		_unbind_context()
 	tick_source = null
-	rebooting = false
+	reboot_desktop = -1
 	tree = null
 	session_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	desktop_instance = 0
@@ -125,13 +125,14 @@ func _unbind_context() -> void:
 
 
 func _on_reboot() -> void:
-	rebooting = true
+	var windows := Graph.active_windows(tree)
+	reboot_desktop = tree.root.get_node("Globals").desktop.get_instance_id() if windows != null else 0
 	generation += 1
 	desktop_id = str(generation)
 
 
 func _on_desktop_ready() -> void:
-	rebooting = false
+	reboot_desktop = -1
 
 
 func _stock_timer(main: Node) -> bool:
@@ -152,7 +153,7 @@ func _stock_timer(main: Node) -> bool:
 	return found
 
 
-func issue() -> Dictionary:
+func issue(wait_for_reboot := true) -> Dictionary:
 	if tree == null:
 		return {"code": "scene_loading", "message": "The game scene is loading."}
 	var globals: Node = tree.root.get_node_or_null("Globals")
@@ -166,13 +167,14 @@ func issue() -> Dictionary:
 			var windows = current.get("windows")
 			if windows != null and (typeof(windows) != TYPE_OBJECT or (is_instance_valid(windows) and not windows is Node)):
 				return {"code": "adapter_incompatible", "message": "The windows container is not a node."}
-	if desktop_id == "" or rebooting:
+	if desktop_id == "" or (wait_for_reboot and reboot_desktop >= 0):
 		return {"code": "scene_loading", "message": "The desktop is not ready."}
 	var data := tree.root.get_node_or_null("Data")
 	if data == null or not data.get("windows") is Dictionary or not data.get("resources") is Dictionary:
 		return {"code": "adapter_incompatible", "message": "The game registries do not match the capture adapter."}
-	if str(ProjectSettings.get_setting("application/config/version", "")) != VERSION:
-		return {"code": "adapter_incompatible", "message": "Strict capture requires the verified Upload Labs 3.0.16 tick adapter."}
+	var actual := str(ProjectSettings.get_setting("application/config/version", ""))
+	if actual != VERSION:
+		return {"code": "adapter_incompatible", "message": "Strict capture expected Upload Labs %s, found %s. Try list_groups, get_graph or get_node for live reads." % [VERSION, actual]}
 	if not is_instance_valid(timer) or not _stock_timer(timer.get_parent()) or not timer.timeout.is_connected(_completed):
 		return {"code": "consistency_unavailable", "message": "The stock post-tick callback is unavailable."}
 	if not is_instance_valid(tick_source) or not tick_source.has_signal("tick"):
@@ -182,14 +184,25 @@ func issue() -> Dictionary:
 	return {}
 
 
-func check_listeners() -> bool:
+func post_tick_issue(wait_for_reboot := true) -> Dictionary:
+	var problem := issue(wait_for_reboot)
+	if not problem.is_empty():
+		return problem
 	for connection in tick_source.get_signal_connection_list("tick"):
 		if int(connection.flags) & Object.CONNECT_DEFERRED:
-			return false
-	return true
+			return {"code": "consistency_unavailable", "message": "A deferred tick listener prevents a verified post-tick capture."}
+	return {}
 
 
 func _completed() -> void:
+	# A reboot on the same desktop requires desktop_ready. A replacement can
+	# complete its first verified tick even if the old scene skipped that signal.
+	if reboot_desktop >= 0 and desktop_instance != 0 and desktop_instance != reboot_desktop:
+		var generation_before := generation
+		var timer_before := timer
+		sync(tree)
+		if generation == generation_before and timer == timer_before and post_tick_issue(false).is_empty():
+			reboot_desktop = -1
 	tick += 1
 	post_tick.emit()
 

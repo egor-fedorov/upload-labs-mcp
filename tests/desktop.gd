@@ -31,8 +31,10 @@ class GameWindow extends Control:
 
 class Frame extends GameWindow:
 	var custom_name := "Production"
+	var selections := 0
 
 	func get_selection() -> Array:
+		selections += 1
 		var members := [self]
 		for candidate in get_parent().get_children():
 			if candidate != self and get_rect().grow(20).encloses(candidate.get_rect()):
@@ -112,6 +114,16 @@ func _process(_delta: float) -> bool:
 	match stage:
 		"on", "off":
 			panel.get_node("Enabled").button_pressed = stage == "on"
+		"panel_diagnostics":
+			var details := FileAccess.open("res://controls.json", FileAccess.WRITE)
+			details.store_string(JSON.stringify({
+				"title": panel.get_node("Title").text, "activity": panel.get_node("Activity").text,
+				"doctor": panel.get_node("CopyRow/Doctor").tooltip_text,
+				"path": panel.get_node("CopyRow/SettingsPath").tooltip_text,
+			}))
+			details.close()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
+			return false
 		"inspect":
 			pass
 		"empty":
@@ -123,6 +135,8 @@ func _process(_delta: float) -> bool:
 			tick_signals.tick.connect(_write_last)
 		"deferred_writer":
 			tick_signals.tick.connect(_deferred_writer, Object.CONNECT_DEFERRED)
+		"extra_timer_listener":
+			tick_main.get_node("SecTimer").timeout.connect(_deferred_writer)
 		"timer_off":
 			tick_main.get_node("SecTimer").stop()
 		"recipe", "idle_recipe":
@@ -169,6 +183,34 @@ func _process(_delta: float) -> bool:
 				leaf.input = hub
 		"shorter_endpoint":
 			windows.get_node("Hub").containers[0].id = "猫".repeat(12000)
+		"nested_frames":
+			_make_scopes()
+			for child in windows.get_children():
+				child.add_to_group("selectable")
+			for key in ["FrameA", "FrameB"]:
+				windows.get_node(NodePath(key)).custom_name = key
+			for key in ["Outer", "Vacant"]:
+				var frame := preload("res://scenes/windows/window_group.gd").new()
+				frame.custom_name = key
+				frame.name = key
+				frame.position = Vector2(-30, -30) if key == "Outer" else Vector2(2000, 0)
+				frame.size = Vector2(400, 200)
+				frame.add_to_group("selectable")
+				windows.add_child(frame)
+		"selection_counts":
+			var counts := {}
+			for frame in windows.get_children():
+				if frame is Frame:
+					counts[frame.custom_name] = frame.selections
+			FileAccess.open("res://selection_counts.json", FileAccess.WRITE).store_string(JSON.stringify(counts))
+		"unverified_game":
+			ProjectSettings.set_setting("application/config/version", "3.0.17")
+		"menu":
+			var old = globals.desktop
+			globals.desktop = null
+			old.queue_free()
+		"replace_on_capture":
+			tick_signals.tick.connect(_replace_waiting)
 		"reboot":
 			tick_signals.reboot.emit()
 		"desktop_ready":
@@ -226,6 +268,15 @@ func _process(_delta: float) -> bool:
 	result.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
 	return false
+
+
+func _replace_waiting() -> void:
+	for client in bridge.clients:
+		if not client.scope.is_empty():
+			tick_signals.tick.disconnect(_replace_waiting)
+			globals.desktop.queue_free()
+			make_desktop()
+			return
 
 
 func _write_first() -> void:

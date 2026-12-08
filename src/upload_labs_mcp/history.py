@@ -10,6 +10,7 @@ import sys
 import time
 from collections import deque
 from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -189,6 +190,19 @@ class History:
         self.limit = memory_limit
         self.directory = state_dir
         self.entries: dict[str, Entry] = {}
+        self._pending: ContextVar[list[str] | None] = ContextVar("pending_result_handles", default=None)
+
+    @contextmanager
+    def pending_handles(self):
+        """Own handles created by this request until its complete response is valid."""
+        created: list[str] = []
+        previous = self._pending.set(created)
+        try:
+            yield created.clear
+        finally:
+            self._pending.reset(previous)
+            for key in created:
+                self.entries.pop(key, None)
 
     def sweep(self):
         now = self.clock()
@@ -209,6 +223,9 @@ class History:
             )
         key = secrets.token_hex(16)
         self.entries[key] = Entry(value, size, self.clock() + ttl, kind)
+        pending = self._pending.get()
+        if pending is not None and kind in {"snapshot", "cursor"}:
+            pending.append(key)
         return key
 
     def get(self, key, kind):
@@ -249,7 +266,9 @@ class History:
         }
 
     def page(self, result=None, cursor=None, *, tool="query_graph"):
-        if cursor:
+        if cursor is not None:
+            if not cursor:
+                raise DomainError("bad_request", "Expected a nonempty continuation cursor.", "input")
             token, _, offset = cursor.partition(".")
             if not re.fullmatch(r"[0-9]{1,9}", offset):
                 raise DomainError("cursor_expired", "Use the cursor from this query.", "history")

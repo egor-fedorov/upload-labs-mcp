@@ -101,6 +101,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
         self.legacy = False
         self.entered, self.cancelled = asyncio.Event(), asyncio.Event()
         self.methods = []
+        self.capture_budgets = []
         server = await asyncio.start_server(self.bridge, "127.0.0.1", 0)
         self.addAsyncCleanup(server.wait_closed)
         self.addCleanup(server.close)
@@ -123,6 +124,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
             elif name == "get_graph_page":
                 result = {"records": [], "next_cursor": None}
             elif name == "capture_snapshot" and not self.legacy:
+                self.capture_budgets.append(msg["budget"])
                 if self.held:
                     self.entered.set()
                     await reader.read(1)
@@ -189,6 +191,50 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                         options = {"cursor": data["next_cursor"]}
                     self.assertGreater(pages, 1)
                     self.assertCountEqual(ids, map(str, range(160)))
+
+    async def test_continuations_validate_original_arguments_before_capture(self):
+        for protocol in ("2025-03-26", MODERN):
+            async with running_wire(protocol, self.settings) as wire:
+                for tool, extra in (
+                    ("query_graph", {"mode": "summary"}),
+                    ("compare_snapshots", {"after": None}),
+                    ("diagnose", {"before": None}),
+                    ("list_archives", {"query": None}),
+                    ("observe", {"interval_seconds": 2}),
+                ):
+                    required = {"action": "read"} if tool == "observe" else {}
+                    for args, code in (
+                        ({"cursor": ""}, "bad_request"),
+                        ({"cursor": "expired.1", **extra}, "bad_request"),
+                        ({"cursor": "expired.1"}, "cursor_expired"),
+                    ):
+                        with self.subTest(protocol=protocol, tool=tool, args=args):
+                            reply, _ = await wire.tool(tool, {**required, **args})
+                            self.assertTrue(reply["isError"], reply)
+                            self.assertEqual(json.loads(reply["content"][0]["text"])["error"]["code"], code)
+        self.assertEqual(self.methods, [])
+
+    async def test_manual_budgets_and_retained_handles(self):
+        async with running_wire(MODERN, self.settings) as wire:
+            summary = self.payload((await wire.tool("query_graph", {"capture_budget": "extended"}))[0])
+            baseline = summary["data"]["snapshot"]["snapshot_id"]
+            await wire.tool("diagnose", {"budget": {"money": 10}, "capture_budget": "extended"})
+            compared = self.payload(
+                (await wire.tool("compare_snapshots", {"before": baseline, "capture_budget": "extended"}))[0]
+            )
+            after = compared["data"]["after_id"]
+            for name, args in (
+                ("query_graph", {"snapshot_id": after, "capture_budget": "normal"}),
+                ("diagnose", {"snapshot_id": baseline, "capture_budget": "extended"}),
+                ("compare_snapshots", {"before": baseline, "after": after, "capture_budget": "extended"}),
+                ("observe", {"action": "start", "capture_budget": "extended"}),
+            ):
+                reply, _ = await wire.tool(name, args)
+                self.assertEqual(reply["structuredContent"]["error"]["code"], "bad_request")
+            self.payload((await wire.tool("compare_snapshots", {"before": baseline, "after": after}))[0])
+            self.assertEqual(self.capture_budgets, ["extended"] * 3)
+            self.payload((await wire.tool("observe", {"action": "start", "max_samples": 1}))[0])
+            self.assertEqual(self.capture_budgets, ["extended"] * 3 + ["normal"])
 
     async def test_legacy_mod_keeps_pages_and_reports_upgrade(self):
         self.legacy = True

@@ -152,6 +152,8 @@ class Status(Model):
     game_version: str | None
     mod_version: str | None = None
     supports_snapshots: bool | None = None
+    expected_game_version: str | None = None
+    adapter_message: str | None = None
 
 
 class SnapshotDoc(Graph):

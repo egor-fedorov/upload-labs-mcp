@@ -341,9 +341,32 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
             with run_game(project, initial_port):
                 initial = await stage(project, "inspect")
                 self.assertEqual(initial, {"enabled": False, "port": str(initial_port), "error": ""})
+                details = await stage(project, "panel_diagnostics")
+                self.assertIn(version("upload-labs-mcp"), details["title"])
+                self.assertEqual(
+                    details["doctor"], f"uvx upload-labs-mcp@{version('upload-labs-mcp')} doctor"
+                )
+                prefs_path = project / ROAMING / "Upload Labs/upload-labs-mcp.json"
+                self.assertEqual(Path(details["path"]).resolve(), prefs_path.resolve())
+                self.assertEqual(details["activity"], "Last request: none")
                 self.assertEqual(await status(), "offline")
                 self.assertTrue((await stage(project, "on"))["enabled"])
+                reader, writer = await asyncio.open_connection("127.0.0.1", initial_port)
+                try:
+                    writer.write(b'{"protocol":"upload-labs/1","method":"not_a_method"}\n')
+                    await writer.drain()
+                    self.assertEqual(json.loads(await reader.readline())["error"]["code"], "unknown_method")
+                finally:
+                    writer.close()
+                    await writer.wait_closed()
+                await asyncio.sleep(1.05)
+                self.assertEqual(
+                    (await stage(project, "panel_diagnostics"))["activity"], "Last request: none"
+                )
                 self.assertEqual(await status(), "loading")
+                async with asyncio.timeout(4):
+                    while (await stage(project, "panel_diagnostics"))["activity"] == "Last request: none":
+                        await asyncio.sleep(0.1)
                 with socket.socket() as busy:
                     busy.bind(("127.0.0.1", 0))
                     busy.listen()
@@ -360,6 +383,9 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(await status(), "loading")
                 new_port = free_port()
                 changed = await stage(project, f"enter {new_port}")
+                self.assertEqual(
+                    (await stage(project, "panel_diagnostics"))["activity"], "Last request: none"
+                )
                 self.assertEqual(changed["error"], "")
                 self.assertEqual(await status(), "loading")
                 with self.assertRaises(ConnectionRefusedError):

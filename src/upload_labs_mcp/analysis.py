@@ -29,7 +29,7 @@ def check_compatible(before: Row, after: Row) -> None:
     for key in ("session_id", "desktop_id"):
         if not before.get(key) or before[key] != after.get(key):
             raise AnalysisError("stale_session", f"Snapshots have different or missing {key}.")
-    for key in ("schema_version", "phase", "game_version", "detail"):
+    for key in ("schema_version", "phase", "game_version"):
         if before.get(key) != after.get(key):
             raise AnalysisError("incompatible_snapshot", f"Snapshot {key} must match.")
     if _scope_key(before) != _scope_key(after):

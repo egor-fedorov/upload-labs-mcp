@@ -1,6 +1,7 @@
 """Exercise the timer boundary and typed game adapter through the real loopback transport."""
 
 import asyncio
+import json
 import shutil
 import tempfile
 import unittest
@@ -93,11 +94,92 @@ class TickAdapter(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(WireError, "capture_budget_exceeded"):
             await self.capture()
         await stage(self.project, "deferred_writer")
+        self.assertIn("deferred", (await request_at(self.port, "get_status"))["adapter_message"])
         with self.assertRaisesRegex(WireError, "consistency_unavailable"):
             await self.capture(detail="compact")
         await stage(self.project, "timer_off")
         with self.assertRaisesRegex(WireError, "consistency_unavailable"):
             await self.capture()
+
+    async def test_nested_and_requested_frame_membership(self):
+        await stage(self.project, "nested_frames")
+        all_nodes = await self.capture(budget="extended")
+        names = {node["id"]: node["name"] for node in all_nodes["nodes"]}
+        frames = {group["name"]: group for group in all_nodes["groups"]}
+        self.assertEqual(frames["Vacant"]["members"], [])
+        self.assertIn(frames["FrameA"]["id"], frames["Outer"]["members"])
+        self.assertNotIn(frames["Outer"]["id"], frames["Outer"]["members"])
+        ids = [frames[key]["id"] for key in ("FrameA", "FrameB", "Vacant")]
+        selected = await self.capture(
+            group_ids=ids, categories=["hacking"], include_neighbors=True, budget="extended"
+        )
+        self.assertEqual({names[key] for key in selected["external_node_ids"]}, {"Network", "Research"})
+        self.assertEqual(
+            {g["name"]: {names[i] for i in g["members"]} for g in selected["groups"]},
+            {
+                "FrameA": {"Hack"},
+                "FrameB": {"Hack", "Isolated"},
+                "Outer": {"Hack", "Isolated"},
+                "Vacant": set(),
+            },
+        )
+        await stage(self.project, "selection_counts")
+        counts = json.loads((self.project / "selection_counts.json").read_text())
+        self.assertEqual(counts, {"FrameA": 2, "FrameB": 2})
+        empty = await self.capture(categories=["factory"])
+        self.assertEqual((empty["nodes"], empty["groups"], empty["connections"]), ([], [], []))
+        with self.assertRaisesRegex(WireError, "group_not_found"):
+            await self.capture(group_ids=["0"], categories=["factory"])
+
+    async def test_reboot_replacement_and_pending_capture(self):
+        await stage(self.project, "branch")
+        old = await self.capture()
+        await stage(self.project, "reboot")
+        await asyncio.sleep(0.12)
+        with self.assertRaisesRegex(WireError, "scene_loading"):
+            await self.capture()
+        await stage(self.project, "menu")
+        with self.assertRaisesRegex(WireError, "scene_loading"):
+            await self.capture()
+        await stage(self.project, "empty")
+        async with asyncio.timeout(3):
+            while not (await request_at(self.port, "get_status"))["supports_snapshots"]:
+                await asyncio.sleep(0.02)
+        new = await self.capture()
+        self.assertNotEqual(new["desktop_id"], old["desktop_id"])
+        with self.assertRaisesRegex(WireError, "node_not_found"):
+            await self.capture(node_ids=[old["nodes"][0]["id"]])
+        await stage(self.project, "replace_on_capture")
+        with self.assertRaisesRegex(WireError, "stale_session"):
+            await self.capture()
+        self.assertNotEqual((await self.capture())["desktop_id"], new["desktop_id"])
+
+    async def test_unverified_timer_status(self):
+        for stage_name, message in (("timer_off", "stopped"), ("extra_timer_listener", "stock post-tick")):
+            with self.subTest(stage=stage_name):
+                await stage(self.project, stage_name)
+                report = await request_at(self.port, "get_status")
+                self.assertEqual(report["adapter_state"], "consistency_unavailable")
+                self.assertFalse(report["supports_snapshots"])
+                self.assertIn(message, report["adapter_message"])
+                with self.assertRaisesRegex(WireError, "consistency_unavailable"):
+                    await self.capture()
+
+    async def test_unverified_version_keeps_live_readers(self):
+        await stage(self.project, "branch")
+        await stage(self.project, "unverified_game")
+        status = await request_at(self.port, "get_status")
+        self.assertEqual(status["adapter_state"], "adapter_incompatible")
+        self.assertEqual((status["expected_game_version"], status["game_version"]), ("3.0.16", "3.0.17"))
+        self.assertFalse(status["supports_snapshots"])
+        self.assertIn("get_graph", status["adapter_message"])
+        with self.assertRaisesRegex(WireError, "3.0.16.*3.0.17"):
+            await self.capture()
+        graph = await request_at(self.port, "get_graph")
+        self.assertTrue(graph["nodes"])
+        node_id = graph["nodes"][0]["id"]
+        self.assertEqual((await request_at(self.port, "get_node", node_id=node_id))["id"], node_id)
+        self.assertTrue((await request_at(self.port, "list_groups"))["categories"])
 
     async def test_malformed_mod_fields(self):
         for defect in ("invalid_paused", "invalid_input", "invalid_output", "undeclared_output"):

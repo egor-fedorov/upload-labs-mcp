@@ -84,16 +84,40 @@ func _process(_delta: float) -> void:
 							reply["stock"] = input.count
 							reply["node_id"] = str(w.get_instance_id())
 							reply["port_id"] = str(input.id)
+	elif req.action == "settings_path":
+		var path := ProjectSettings.globalize_path("user://upload-labs-mcp.json").replace("\\", "/")
+		var compat := OS.get_environment("STEAM_COMPAT_DATA_PATH").replace("\\", "/")
+		var panel_script = preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.gd")
+		reply["game_path"] = path
+		reply["companion_path"] = panel_script.settings_path(path, compat)
+		reply.ok = true
 	elif req.action == "frame_wire":
 		var source = instance_from_id(int(req.source_id))
 		var target = instance_from_id(int(req.target_id))
 		var camera = get_viewport().get_camera_2d()
 		if is_instance_valid(camera) and is_instance_valid(source) and is_instance_valid(target):
+			# Arrange the two windows on unused desktop space before capturing the baseline.
+			var right_edge: float = source.global_position.x
+			for window in desktop.windows.get_children():
+				if window is Control:
+					right_edge = maxf(right_edge, window.global_position.x + window.size.x)
+			source.global_position = Vector2(right_edge + 1600.0, source.global_position.y)
+			target.global_position = source.global_position + Vector2(source.size.x + 235.0, 100.0)
 			var bounds := Rect2(source.global_position, source.size).merge(Rect2(target.global_position, target.size))
 			camera.global_position = bounds.get_center()
-			var scale_factor = minf(1.0, minf(1100.0 / maxf(1.0, bounds.size.x), 450.0 / maxf(1.0, bounds.size.y)))
+			var scale_factor = minf(1.0, minf(1030.0 / maxf(1.0, bounds.size.x), 450.0 / maxf(1.0, bounds.size.y)))
 			camera.zoom = Vector2.ONE * scale_factor
+			camera.global_position.y -= 95.0 / scale_factor
 			camera.reset_smoothing()
+			reply.ok = true
+	elif req.action == "check_toast":
+		reply["visible"] = false
+		for label in get_tree().root.find_children("*", "", true, false):
+			if (label is Label or label is RichTextLabel) and label.is_visible_in_tree():
+				var message: String = label.tr(label.text).to_lower()
+				if "tokens claimed" in message or "thank you!" in message:
+					reply.visible = true
+					break
 		reply.ok = true
 	elif req.action == "screenshot":
 		await RenderingServer.frame_post_draw

@@ -1,6 +1,9 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.gd" id="1_panel"]
+
 [node name="MCPServerSettings" type="VBoxContainer"]
+script = ExtResource("1_panel")
 
 [node name="Title" type="Label" parent="."]
 text = "MCP Server"
@@ -24,9 +27,22 @@ text = "Apply"
 
 [node name="Status" type="Label" parent="."]
 
-[node name="Help" type="Label" parent="."]
+[node name="Activity" type="Label" parent="."]
+
+[node name="ActivityTimer" type="Timer" parent="."]
+ignore_time_scale = true
+
+[node name="CopyRow" type="HFlowContainer" parent="."]
+
+[node name="Doctor" type="Button" parent="CopyRow"]
+text = "Copy doctor command"
+
+[node name="SettingsPath" type="Button" parent="CopyRow"]
+text = "Copy settings path"
+
+[node name="Feedback" type="Label" parent="."]
+visible = false
 autowrap_mode = 3
-text = "Run upload-labs-mcp doctor in the Python environment to check the connection."
 
 [node name="Error" type="Label" parent="."]
 visible = false

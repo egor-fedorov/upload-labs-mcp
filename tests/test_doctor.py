@@ -1,7 +1,10 @@
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
+from importlib.metadata import version
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
 from zipfile import ZipFile
@@ -112,6 +115,29 @@ class DiscoveryTests(unittest.TestCase):
         (game / "Upload Labs.exe").unlink()
         self.assertEqual(self.resolve().settings_source, "native")
 
+    def test_empty_xdg_and_snap_library(self):
+        self.env["XDG_DATA_HOME"] = ""
+        host = self.home / ".local/share"
+        install(host / "Steam", windows=False)
+        save(host / "Upload Labs" / FILENAME)
+        self.assertEqual(self.resolve().settings, host / "Upload Labs" / FILENAME)
+        snap_data = self.home / "snap/steam/common/.local/share"
+        snap = snap_data / "Steam"
+        apps = snap / "steamapps"
+        apps.mkdir(parents=True)
+        other = self.home / "Library two"
+        extra_apps, game = install(other, windows=False)
+        (apps / "libraryfolders.vdf").write_text(
+            '"libraryfolders" { "1" { "path" ' + json.dumps(str(other)) + " } }"
+        )
+        self.assertEqual(self.resolve().error.code, "ambiguous_installation")
+        self.env["UPLOAD_LABS_MCP_STEAM_ROOT"] = str(snap)
+        save(snap_data / "Upload Labs" / FILENAME, port=51516)
+        self.assertEqual(self.resolve().port, 51516)
+        (game / "Upload Labs.x86_64").rename(game / "Upload Labs.exe")
+        save(extra_apps / "compatdata/3606890" / SETTINGS, port=51517)
+        self.assertEqual(self.resolve().port, 51517)
+
     def test_windows_steam_libraries_and_roaming_preferences(self):
         self.enterContext(patch("upload_labs_mcp.settings.WINDOWS", True))
         registered_root = self.home / "Steam installation"
@@ -164,13 +190,28 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(any("namespace" in w for w in report["issues"]))
 
 
+class CommandLineTests(unittest.TestCase):
+    def test_version_and_settings_on_either_side_of_doctor(self):
+        cli = Path(sys.executable).with_name("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
+        with tempfile.TemporaryDirectory() as work:
+            settings = Path(work) / FILENAME
+            save(settings, False)
+            args = ["--settings", str(settings)]
+            for command in (["doctor", *args], [*args, "doctor"]):
+                result = subprocess.run([cli, *command, "--json"], cwd=work, capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertEqual((report["code"], report["settings_file"]), ("disabled", str(settings)))
+            info = subprocess.check_output([cli, "--version"], cwd=work, timeout=15)
+            self.assertEqual(info.decode().strip(), f"upload-labs-mcp {version('upload-labs-mcp')}")
+
+
 class DoctorHandshakeTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_then_selected_port(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {"UPLOAD_LABS_MCP_STEAM_ROOT": str(root)}, clear=True))
         self.enterContext(patch.object(Path, "home", side_effect=RuntimeError("Profile is unavailable")))
         settings = root / FILENAME
-        from importlib.metadata import version
 
         probe = AsyncMock(
             return_value={
@@ -188,10 +229,21 @@ class DoctorHandshakeTests(unittest.IsolatedAsyncioTestCase):
             ready = await doctor.diagnose(settings)
             self.assertEqual(ready["code"], "ready")
             probe.assert_awaited_once_with(51515, "get_status")
+            probe.return_value = {**ready["game"], "adapter_state": "scene_loading"}
+            self.assertEqual((await doctor.diagnose(settings))["code"], "loading")
             probe.return_value = {"status": "ready", "mod_version": "0.2.0"}
             self.assertEqual((await doctor.diagnose(settings))["code"], "version_mismatch")
             probe.return_value = {"status": "ready", "adapter_state": "adapter_incompatible"}
             self.assertEqual((await doctor.diagnose(settings))["code"], "adapter_incompatible")
+            probe.return_value = {
+                **probe.return_value,
+                "expected_game_version": "3.0.16",
+                "game_version": "3.0.17",
+                "supports_graph_filters": True,
+            }
+            action = (await doctor.diagnose(settings))["action"]
+            for value in ("3.0.16", "3.0.17", "get_graph"):
+                self.assertIn(value, action)
             probe.return_value = {}
             self.assertEqual((await doctor.diagnose(settings))["code"], "protocol_mismatch")
             probe.side_effect = TimeoutError()

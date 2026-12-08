@@ -1,17 +1,18 @@
 """Serve live Upload Labs data over MCP stdio."""
 
-import sys
+import argparse
+import os
 from collections.abc import Awaitable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
+from pathlib import Path
 from typing import Annotated
 
 from mcp import types
-from mcp.server import MCPServer
 
 from . import contracts
 from .history import compact
-from .service import READ, Analytics, register
+from .service import READ, Analytics, UploadLabsServer, register
 from .settings import BridgeError, GameOffline
 from .skill_catalog import SkillCatalog
 from .transport import request
@@ -30,7 +31,9 @@ async def lifespan(app):
 
 
 skills = SkillCatalog()
-mcp = MCPServer("Upload Labs", version=SERVER_VERSION, lifespan=lifespan, extensions=[skills])
+mcp = UploadLabsServer(
+    "Upload Labs", history=analytics.history, version=SERVER_VERSION, lifespan=lifespan, extensions=[skills]
+)
 skills.register_prompts(mcp)
 
 
@@ -156,20 +159,24 @@ register(mcp, analytics)
 
 
 def main() -> None:
-    if sys.argv[1:2] == ["doctor"]:
-        from .doctor import main as doctor
+    parser = argparse.ArgumentParser(
+        prog="upload-labs-mcp", description="Start the Upload Labs MCP stdio server."
+    )
+    parser.add_argument("--version", action="version", version=f"%(prog)s {SERVER_VERSION}")
+    parser.add_argument("--settings", type=Path, help="Use this game settings JSON file.")
+    commands = parser.add_subparsers(dest="command")
+    probe = commands.add_parser("doctor", help="Check game settings and the running bridge.")
+    probe.add_argument(
+        "--settings", type=Path, default=argparse.SUPPRESS, help="Use this game settings JSON file."
+    )
+    probe.add_argument("--json", action="store_true", help="Print a machine-readable report.")
+    args = parser.parse_args()
+    if args.command == "doctor":
+        from .doctor import run
 
-        raise SystemExit(doctor(sys.argv[2:]))
-    if len(sys.argv) > 1:
-        import argparse
-
-        parser = argparse.ArgumentParser(description="Start the Upload Labs MCP stdio server.")
-        parser.add_argument("--settings", help="Use this game settings JSON file.")
-        args = parser.parse_args()
-        if args.settings:
-            import os
-
-            os.environ["UPLOAD_LABS_MCP_SETTINGS"] = args.settings
+        raise SystemExit(run(args.settings, args.json))
+    if args.settings is not None:
+        os.environ["UPLOAD_LABS_MCP_SETTINGS"] = str(args.settings)
     mcp.run(transport="stdio")
 
 

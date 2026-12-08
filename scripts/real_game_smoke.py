@@ -8,6 +8,7 @@ import os
 import shutil
 import signal
 import socket
+import statistics
 import subprocess
 import tempfile
 from collections import Counter
@@ -19,6 +20,7 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
 from upload_labs_mcp.settings import _vdf
+from upload_labs_mcp.transport import WireError, request_at
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "3606890"
@@ -28,7 +30,7 @@ MOD = "EgorFedorov-UploadLabsMCP"
 
 def setup(work, opts):
     games = opts.steam / "steamapps"
-    prefix = work / "profile"
+    prefix = work / "steamapps/compatdata" / APP if opts.demo else work / "profile"
     shutil.copytree(opts.prefix or games / "compatdata" / APP, prefix, symlinks=True)
     data = prefix / ROAMING
     if not data.resolve().is_relative_to(work.resolve()) or any(p.is_symlink() for p in data.rglob("*")):
@@ -181,6 +183,32 @@ def require_workshop_load(log, archive):
     return matches[0]
 
 
+async def measure_hacking(port, scope, baseline):
+    result = {}
+    for budget in ("normal", "extended"):
+        times = []
+        refused = 0
+        for _ in range(20):
+            try:
+                doc = await request_at(port, "capture_snapshot", **scope, budget=budget)
+            except WireError as exc:
+                if exc.code != "capture_budget_exceeded":
+                    raise
+                refused += 1
+            else:
+                assert len(doc["nodes"]) - len(doc["external_node_ids"]) == baseline["node_count"]
+                assert len(doc["connections"]) == baseline["connection_count"]
+                times.append(doc["capture_us"])
+        times.sort()
+        result[budget] = {
+            "samples": 20,
+            "budget_refusals": refused,
+            "successful_capture_p50_us": statistics.median(times) if times else None,
+            "successful_capture_p95_us": times[(95 * len(times) - 1) // 100] if times else None,
+        }
+    return result
+
+
 async def run(work, opts):
     game = opts.game or opts.steam / "steamapps/common/Upload Labs"
     zip_digest = hashlib.sha256(opts.zip.read_bytes()).hexdigest()
@@ -294,10 +322,33 @@ async def run(work, opts):
                 assert status["server_version"] == status["mod_version"] == manifest["version_number"]
                 assert status["supports_snapshots"] and status["schema_version"] == 1
                 report["status"] = status
+                if opts.demo or opts.probe:
+                    location = await action("settings_path")
+                    if location["companion_path"] != settings.as_posix():
+                        raise RuntimeError(
+                            f"In-game settings path does not match the copied profile: {location}"
+                        )
+                    report["panel_settings_path_verified"] = True
                 raw = await read(
                     "get_graph", categories=["hacking"], include_neighbors=True, include_ports=True
                 )
                 scope = {"categories": ["hacking"], "include_neighbors": True}
+                if opts.demo:
+                    hacking = {n["id"] for n in raw["nodes"] if n["category"] == "hacking"}
+                    demo_wire = next(
+                        edge
+                        for edge in raw["connections"]
+                        if edge["from"]["node_id"] in hacking and edge["to"]["node_id"] in hacking
+                    )
+                    await action(
+                        "frame_wire",
+                        source_id=demo_wire["from"]["node_id"],
+                        target_id=demo_wire["to"]["node_id"],
+                    )
+                    await asyncio.sleep(4)
+                    async with asyncio.timeout(30):
+                        while (await action("check_toast"))["visible"]:
+                            await asyncio.sleep(0.5)
                 base = await read("snapshot", scope=scope, budget="extended")
                 assert base["node_count"] == len(raw["nodes"]) - len(raw["external_node_ids"])
                 assert base["connection_count"] == len(raw["connections"]) and base["phase"] == "post_tick"
@@ -310,6 +361,8 @@ async def run(work, opts):
                 summary = await read("query_graph", mode="summary", snapshot_id=base["snapshot_id"])
                 assert summary["observed_ports"] == sum(len(n.get("ports", [])) for n in raw["nodes"])
                 report["hacking"] = [base["node_count"], summary["observed_ports"], base["connection_count"]]
+                if opts.measure_hacking:
+                    report["hacking_profile"] = await measure_hacking(diagnosis["port"], scope, base)
                 resource_map = await pages(
                     "query_graph", {"mode": "resources", "snapshot_id": base["snapshot_id"]}
                 )
@@ -320,7 +373,7 @@ async def run(work, opts):
                     "snapshot", action="save", snapshot_id=base["snapshot_id"], name="Before rebuild"
                 )
                 if opts.demo:
-                    await capture_demo(opts.demo, data, raw, base, read, pages, action)
+                    await capture_demo(opts.demo, data, raw, demo_wire, base, read, pages, action)
                     return report
                 if opts.probe:
                     report["order"] = await action("order")
@@ -440,17 +493,10 @@ async def run(work, opts):
     return report
 
 
-async def capture_demo(destination, data, graph, base, read, pages, action):
+async def capture_demo(destination, data, graph, wire, base, read, pages, action):
     """Record two actual game frames and the wire identified by a frozen-baseline comparison."""
     nodes = {node["id"]: node for node in graph["nodes"]}
-    wire = next(
-        edge
-        for edge in graph["connections"]
-        if nodes[edge["from"]["node_id"]]["category"] == nodes[edge["to"]["node_id"]]["category"] == "hacking"
-    )
     source, target = wire["from"], wire["to"]
-    await action("frame_wire", source_id=source["node_id"], target_id=target["node_id"])
-    await asyncio.sleep(4)
     destination.mkdir(parents=True, exist_ok=True)
     for stage in ("before", "after"):
         if stage == "after":
@@ -506,6 +552,9 @@ def main():
         "--subscribed-item",
         metavar="ID",
         help="Require Steam's installed Workshop ZIP, match it against --zip and verify its loader path.",
+    )
+    parser.add_argument(
+        "--measure-hacking", action="store_true", help="Measure 20 manual hacking captures under each budget."
     )
     parser.add_argument("--game", type=Path)
     parser.add_argument("--prefix", type=Path)

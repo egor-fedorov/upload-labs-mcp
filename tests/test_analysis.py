@@ -337,7 +337,11 @@ class SnapshotComparisons(unittest.TestCase):
         a["scope"]["categories"] = ["x", "y"]
         b = copy.deepcopy(a)
         b["scope"]["categories"] = ["y", "x", "y"]
+        b["detail"] = "third-party extension"
         self.assertEqual(compare_data(a, b)["records"], [])
+        b["scope"]["detail"] = "compact"
+        with self.assertRaises(AnalysisError):
+            compare_data(a, b)
         for field in ("session_id", "desktop_id", "schema_version", "phase", "game_version", "scope", "tick"):
             bad = copy.deepcopy(a)
             bad[field] = 0 if field == "tick" else {}

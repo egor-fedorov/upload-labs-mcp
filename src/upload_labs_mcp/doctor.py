@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 from importlib.metadata import version
@@ -125,13 +124,25 @@ async def diagnose(settings: Path | None = None) -> dict:
         code = status["adapter_state"]
     elif status.get("mod_version") != report["server_version"]:
         code = "version_mismatch"
+    elif status.get("adapter_state") == "scene_loading":
+        code = "loading"
     else:
         code = status["status"]
+    action = _FIXES.get(code, "The desktop is ready. Read it with your MCP client.")
+    if code in {"adapter_incompatible", "consistency_unavailable"}:
+        expected = status.get("expected_game_version")
+        actual = status.get("game_version")
+        if expected and actual and expected != actual:
+            action = f"Capture adapter expects {expected}. Running game: {actual}. {action}"
+        elif message := status.get("adapter_message"):
+            action = f"{message} {action}"
+        if status["status"] == "ready" and status.get("supports_graph_filters"):
+            action += " Use list_groups, get_graph or get_node for live reads while the desktop is available."
     return {
         **report,
         "stage": "bridge",
         "code": code,
-        "action": _FIXES.get(code, "The desktop is ready. Read it with your MCP client."),
+        "action": action,
     }
 
 
@@ -152,13 +163,9 @@ def _report(conn: Connection) -> dict:
     }
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="upload-labs-mcp doctor", description=__doc__)
-    parser.add_argument("--json", action="store_true", help="print a machine-readable report")
-    parser.add_argument("--settings", type=Path, help="read a specific game settings file")
-    args = parser.parse_args(argv)
-    report = asyncio.run(diagnose(args.settings))
-    if args.json:
+def run(settings: Path | None, as_json: bool) -> int:
+    report = asyncio.run(diagnose(settings))
+    if as_json:
         print(json.dumps(report, indent=2, ensure_ascii=False))
     else:
         print(f"Upload Labs MCP {report['server_version']} (SDK {report['sdk_version']})")
