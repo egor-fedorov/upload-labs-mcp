@@ -1,12 +1,14 @@
 # Rebuild comparison
 
-These two game frames show one wire being removed on a disposable copy of a real Upload Labs 3.0.16 save under Proton. The animated walkthrough combines the frames with the result returned by `compare_snapshots`. Its captions summarize MCP output. The release includes the Workshop cover and full-resolution frames so readers can inspect the wire directly.
+The Workshop gallery shows two questions an assistant can answer on a real Upload Labs 3.0.16 save. The first traces the red wire between two hacking nodes. The second compares the saved baseline with the desktop after the player disconnects it. The yellow rings mark the same ports in both frames.
 
 | Before | After |
 | --- | --- |
-| [![Build Infection supplies the Spread Infection input](before.png)](before.png) | [![Both ports are open after the wire is removed](after.png)](after.png) |
+| [![Where does Infection Damage go?](workshop/before.png)](workshop/before.png) | [![What changed after I rewired? One wire was removed.](workshop/after.png)](workshop/after.png) |
 
-The `Before rebuild` baseline covers 12 selected hacking nodes, 41 observed ports and 18 connections. The comparison identified one removed `infection_damage` connection, from `Build Infection / Damage` to `Spread Infection / DamageIn`. The JSON joins the comparison’s endpoint IDs with the node and port labels from the same desktop. [Captured record](change.json)
+The `Before rebuild` baseline covers 12 selected hacking nodes, 41 observed ports and 18 connections. The comparison identified one removed `infection_damage` connection, from `Build Infection / Damage` to `Spread Infection / DamageIn`. The JSON joins the comparison’s endpoint IDs with the node and port labels from the same desktop. [Captured record](change.json) · [Original before frame](before.png) · [Original after frame](after.png) · [Animated comparison](compare-rebuild.gif)
+
+The [gallery layout](workshop/gallery.html) displays crops of the original frames with separate captions. To reproduce the two 1440 × 810 PNGs, open its `#before` and `#after` fragments in Chromium with the Fira Sans font installed. Capture each viewport at 1440 × 810, device scale factor 1 and 100% zoom.
 
 ## Repeat the capture
 

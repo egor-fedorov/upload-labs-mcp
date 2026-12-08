@@ -4,11 +4,11 @@ The first public release targets version 0.1.0 for both the mod and the Python p
 
 ## Release artifacts
 
-The post-audit 0.1.0 candidate was built twice from package inputs at `4c9c1d9`. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
+The post-audit 0.1.0 candidate was built twice from package inputs at `8bae31f`, including the correction for doctor output on Windows code pages. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
 
 ```text
 4419ea56ca2732171c6150e21b183acf00c9550cb06520dbd0696e66b1e34ce7  EgorFedorov-UploadLabsMCP.zip
-96f329fc50da55b26412ef8124c546df56f5d8e065823ce3d3eeda4e5a2b3023  upload_labs_mcp-0.1.0-py3-none-any.whl
+6d454b528e1b6b61e702951aa6c682c1a65ccc17180867fab5f95d052e3bd7ae  upload_labs_mcp-0.1.0-py3-none-any.whl
 ```
 
 The installed wheel and ZIP passed 72 tests from outside the checkout on Linux with Python 3.14. Both documented JSON client entries launched the pinned companion from a local wheel directory and listed its eleven tools over stdio. Ruff, ty (including Windows), the lockfile check and Twine's strict metadata check passed. The [candidate branch workflow](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml?query=branch%3Arelease%2F0.1.0) repeats the packaged tests on three Linux Python versions and Windows.

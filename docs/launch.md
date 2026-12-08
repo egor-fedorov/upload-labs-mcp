@@ -17,7 +17,7 @@
 python scripts/stage_workshop.py --pair dist/rc --out dist/workshop-0.1.0 --public
 ```
 
-From an authenticated SteamCMD session, run `workshop_build_item` with the absolute path to the printed VDF. The tool targets the existing [Factory Analyzer item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754). The upload contains the ZIP at the root and a separate preview image. Update the two existing gallery slots and verify the QOL tag. Check the listing from a signed-out browser, subscribe on the test account and verify the installed ZIP against the GitHub checksum. On an isolated profile, run doctor, read the hacking group and compare a saved baseline after disconnecting one wire. [Valve's Workshop upload guide](https://partner.steamgames.com/doc/features/workshop/implementation)
+From an authenticated SteamCMD session, run `workshop_build_item` with the absolute path to the printed VDF. The tool targets the existing [Factory Analyzer item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754). The upload contains the ZIP at the root and a separate preview image. Update the two existing gallery slots in order with [the resource trace](media/workshop/before.png) and [the snapshot comparison](media/workshop/after.png). Verify the QOL tag. Check the listing from a signed-out browser, subscribe on the test account and verify the installed ZIP against the GitHub checksum. On an isolated profile, run doctor, read the hacking group and compare a saved baseline after disconnecting one wire. [Valve's Workshop upload guide](https://partner.steamgames.com/doc/features/workshop/implementation)
 
 ## Community announcement draft
 

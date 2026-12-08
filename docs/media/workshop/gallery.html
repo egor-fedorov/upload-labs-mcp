@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Factory Analyzer Workshop gallery</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; background: #101722; color: #f5f7fb; font-family: "Fira Sans", Arial, sans-serif }
+  article { width: 1440px; height: 810px; padding: 40px 50px; overflow: hidden }
+  #after, body:has(#after:target) #before { display: none }
+  #after:target { display: block }
+  header { display: flex; justify-content: space-between; align-items: center }
+  header, .label { font-size: 24px; font-weight: 650; color: #a7d3ff }
+  .state { color: #bac6d5; font-weight: 500 }
+  h1 { margin: 10px 0 24px; font-size: 62px; line-height: 1.06; letter-spacing: -1.7px }
+  figure { position: relative; margin: 0; overflow: hidden; height: 420px; border-radius: 12px;
+           outline: 1px solid #495a71; outline-offset: -1px; background: #202a3c }
+  figure img { position: absolute; width: 1561.6px; height: 878.4px; left: -114px; top: -332px }
+  .port { position: absolute; width: 41px; height: 41px; border-radius: 50%;
+          border: 3px solid #ffdc80; transform: translate(-50%, -50%); box-shadow: 0 0 0 2px #151b26 }
+  .output { left: 498.4px; top: 243.8px }
+  .input { left: 835.2px; top: 275.6px }
+  figcaption { position: absolute; left: 652px; top: 145px; transform: translateX(-50%);
+               font-size: 23px; font-weight: 650; background: #ffdc80; color: #201d16;
+               border-radius: 5px; padding: 6px 15px }
+  figcaption::after { content: ""; position: absolute; top: 100%; left: 50%;
+                      height: 52px; width: 2px; background: #ffdc80 }
+  footer { margin-top: 24px }
+  h2 { margin: 4px 0; font-size: 53px; line-height: 1.12; letter-spacing: -1px }
+  p { margin: 0; font-size: 32px; color: #d3deec }
+</style>
+
+<article id="before">
+  <header><span>FACTORY ANALYZER &nbsp;/&nbsp; ASK YOUR AI ASSISTANT</span><span class="state">Before rewiring</span></header>
+  <h1>Where does Infection Damage go?</h1>
+  <figure>
+    <img src="../before.png" alt="The connected red ports on the Build Infection and Spread Infection nodes">
+    <i class="port output"></i><i class="port input"></i><figcaption>Connected</figcaption>
+  </figure>
+  <footer>
+    <div class="label">RESOURCE TRACE</div>
+    <h2>Build Infection → Spread Infection</h2>
+    <p>The Damage output feeds the DamageIn input. The game shows 28.7k/s.</p>
+  </footer>
+</article>
+
+<article id="after">
+  <header><span>FACTORY ANALYZER &nbsp;/&nbsp; ASK YOUR AI ASSISTANT</span><span class="state">After rewiring</span></header>
+  <h1>What changed after I rewired?</h1>
+  <figure>
+    <img src="../after.png" alt="The same two red ports are open after the player disconnects the wire">
+    <i class="port output"></i><i class="port input"></i><figcaption>Disconnected</figcaption>
+  </figure>
+  <footer>
+    <div class="label">SNAPSHOT COMPARISON</div>
+    <h2>1 wire removed</h2>
+    <p>Build Infection / Damage → Spread Infection / DamageIn</p>
+  </footer>
+</article>
+</html>
