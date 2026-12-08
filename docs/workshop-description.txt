@@ -1,16 +1,20 @@
-Trace a resource, investigate an idle node, or see what changed after you rewired your factory.
+[b]“I rewired my hacking setup. Which connection did I lose?”[/b]
 
-Factory Analyzer is the read-only Workshop mod maintained by the egor-fedorov/upload-labs-mcp project. A local MCP-compatible assistant can inspect the desktop you're playing. Ask where a resource enters your hacking group, which machines it feeds, or what changed since a saved baseline. The mod reads game state. You make the changes in the game.
+Factory Analyzer lets your AI assistant inspect the Upload Labs factory you’re playing. On our test save, we captured a hacking group with 18 connections, disconnected one wire, and asked what changed. The assistant identified both ends of the missing connection — [b]Build Infection / Damage → Spread Infection / DamageIn[/b]. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/change.json]Read the recorded wire change (JSON)[/url] or [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/compare-rebuild.gif]watch the animated comparison[/url].
 
-[b]Try it[/b]
-1. Subscribe, restart Upload Labs and load a desktop.
-2. Open Settings → Preferences → MCP Server and turn on Enable MCP Server.
-3. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/README.md#install-the-mcp-companion]Install the matching 0.1.0 Python companion[/url] on the same computer. Use Copy doctor command in Preferences, run it in a terminal, then connect your MCP client.
-4. Ask “How many hacking nodes do I have?” Then ask it to save a baseline, rewire a connection yourself and ask “What changed?”
+[h1]Try these questions on your own save[/h1]
+[list]
+[*][b]“Where does this resource go?”[/b] Trace a wire from its supplier to the nodes that consume it. Focus on one node, a category such as hacking, or a group you drew on the desktop.
+[*][b]“Was this machine idle the whole time?”[/b] Watch it over several ticks and see which samples showed it paused or idle. For supported recipes, compare the input on hand with the amount needed to run.
+[*][b]“What changed since my last rebuild?”[/b] Save a named snapshot before editing. Compare the wiring and port readings afterward, even if you’ve restarted your assistant in between.
+[*][b]“Which CPU upgrade fits my budget?”[/b] For supported processors, inspect the next upgrade’s cost and how much it adds to the base clock.
+[/list]
 
-[b]A real comparison[/b]
-On our test desktop the assistant inspected 12 hacking nodes, 41 ports and 18 connections. After one wire was removed, the comparison identified Build Infection / Damage → Spread Infection / DamageIn. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/README.md]See the captured frames and result.[/url]
+You can ask follow-up questions about the same snapshot while the simulation keeps running. The mod is read-only. You make every change in the game.
 
-For Upload Labs 3.0.16. Tested in the Steam game under Proton. Windows companion checks use a packaged Godot test scene. The bridge starts disabled, listens on this computer and lets you choose its port.
+[h1]Get connected[/h1]
+Subscribe, restart Upload Labs, and open a desktop. Turn on [b]Settings → Preferences → MCP Server[/b], then [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/README.md#install-the-mcp-companion]install the matching 0.1.0 Python companion[/url] on the same computer. Ask your questions in Claude Desktop, Cursor, VS Code, or Codex. The bridge starts disabled and listens only on your computer. Use [b]Copy doctor command[/b] in Preferences to check the connection.
 
-[url=https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0]Download v0.1.0[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a problem[/url]
+Factory Analyzer is the official Workshop item for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. Tested in Upload Labs 3.0.16 on Steam/Proton. Windows companion checks use a packaged Godot test scene.
+
+Tried it? Tell us what you asked and what you still had to check by hand. [url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3852842754]Workshop discussions[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a bug or suggest a feature[/url]
