@@ -1,10 +1,10 @@
 # First public release verification
 
-The first public release targets version 0.1.0 for both the mod and the Python package. Before tagging it, run the packaged tests and the real-game rehearsal on the exact pair intended for publication. Record its commit and SHA-256 values.
+The first public release pairs version 0.1.0 of the game mod with version 0.1.0 of the Python companion. The packaged tests and Steam/Proton rehearsals used the files identified below.
 
 ## Release artifacts
 
-The 0.1.0 candidate was built twice from package inputs at `c5d92b8`, including the corrections for doctor output on Windows code pages and Steam discovery through a symlinked Linux home. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
+The 0.1.0 release uses package inputs from `c5d92b8`, including the corrections for doctor output on Windows code pages and Steam discovery through a symlinked Linux home. Two independent builds and the [verified Linux and Windows CI run](https://github.com/egor-fedorov/upload-labs-mcp/actions/runs/48065246648) produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
 
 ```text
 4419ea56ca2732171c6150e21b183acf00c9550cb06520dbd0696e66b1e34ce7  EgorFedorov-UploadLabsMCP.zip

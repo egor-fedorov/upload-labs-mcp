@@ -2,9 +2,9 @@
 
 ## Unreleased
 
-## 0.1.0 — release candidate
+## 0.1.0 — 2026-12-08
 
-First release candidate for Upload Labs 3.0.16 (build 26834449).
+First public release for Upload Labs 3.0.16 (build 26834449).
 
 - Run the pinned companion with `uvx upload-labs-mcp@0.1.0`. Preferences show the mod version and recent requests and can copy the doctor command and settings path. The companion CLI accepts `--version` and global or subcommand settings paths.
 - Narrow selections visit fewer group members. Manual graph queries, diagnoses and live comparisons accept `capture_budget`. Failed calls release their temporary handles. Continuing a page requires its cursor alone, plus `action="read"` for observations.
