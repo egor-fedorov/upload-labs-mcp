@@ -7,7 +7,18 @@ from typing import Any
 
 from pydantic import ValidationError
 
-from .contracts import MAX_GODOT_INT, MIN_GODOT_INT, Graph, Groups, Model, Node, Page, Resource, SnapshotDoc, Status
+from .contracts import (
+    MAX_GODOT_INT,
+    MIN_GODOT_INT,
+    Graph,
+    Groups,
+    Model,
+    Node,
+    Page,
+    Resource,
+    SnapshotDoc,
+    Status,
+)
 from .settings import BridgeError, GameOffline, game_port
 
 PROTOCOL = "upload-labs/1"
@@ -81,7 +92,9 @@ async def request_at(port: int, method: str, **params: object) -> dict[str, Any]
             + b"\n"
         )
     except (ValueError, TypeError, RecursionError) as exc:
-        raise WireError("bad_request", "Expected finite JSON parameters with valid Unicode text.", "input") from exc
+        raise WireError(
+            "bad_request", "Expected finite JSON parameters with valid Unicode text.", "input"
+        ) from exc
     if len(payload) > 4096:
         raise WireError("bad_request", "Select fewer IDs to fit the 4096-byte bridge request.", "input")
     try:

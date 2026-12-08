@@ -51,7 +51,12 @@ async def measure_bridge(port, scope):
     async with asyncio.timeout(12):
         receiver, sender = await asyncio.open_connection("127.0.0.1", port, limit=9 * 1024 * 1024)
         try:
-            request = {"method": "capture_snapshot", "protocol": "upload-labs/1", **scope, "budget": "extended"}
+            request = {
+                "method": "capture_snapshot",
+                "protocol": "upload-labs/1",
+                **scope,
+                "budget": "extended",
+            }
             sender.write(json.dumps(request).encode() + b"\n")
             await sender.drain()
             first = await receiver.readexactly(1)
@@ -69,9 +74,13 @@ async def measure_bridge(port, scope):
         assert code in BOUNDED_ERRORS, envelope
         return {**timings, "error": code}
     doc = envelope["result"]
-    return {**timings, "capture_ms": round(doc["capture_us"] / 1000, 2),
-            "encode_ms": round(doc["serialize_us"] / 1000, 2), "nodes": len(doc["nodes"]),
-            "connections": len(doc["connections"])}
+    return {
+        **timings,
+        "capture_ms": round(doc["capture_us"] / 1000, 2),
+        "encode_ms": round(doc["serialize_us"] / 1000, 2),
+        "nodes": len(doc["nodes"]),
+        "connections": len(doc["connections"]),
+    }
 
 
 async def slow_reader(port, fast):
@@ -121,28 +130,44 @@ async def active_budget(project, port, keys):
             successes += sum(batch)
         samples = sorted((await stage(project, "bench profile_end"))["active_us"])
         assert samples, "No active capture ticks were measured"
-        result[f"{readers}_readers"] = {"ticks": len(samples), "requests": 20 * readers, "successful": successes,
-                                       "active_tick_p95_ms": round(samples[math.ceil(.95 * len(samples)) - 1]/1000, 3)}
+        result[f"{readers}_readers"] = {
+            "ticks": len(samples),
+            "requests": 20 * readers,
+            "successful": successes,
+            "active_tick_p95_ms": round(samples[math.ceil(0.95 * len(samples)) - 1] / 1000, 3),
+        }
     return result
 
 
 async def watch(client, scope):
     initial = rss_kib(client.process)
-    data, start = await call(client, "observe", action="start", scope=scope, interval_seconds=.25,
-                             duration_seconds=3, max_samples=3)
+    data, start = await call(
+        client,
+        "observe",
+        action="start",
+        scope=scope,
+        interval_seconds=0.25,
+        duration_seconds=3,
+        max_samples=3,
+    )
     if data is None:
         return start
     for _ in range(20):
-        await asyncio.sleep(.2)
+        await asyncio.sleep(0.2)
         report, read = await call(client, "observe", action="read", watch_id=data["watch_id"])
         if report["status"] == "stopped":
             break
     else:
         raise AssertionError("Finite watch exceeded its duration")
     final = rss_kib(client.process)
-    return {"start_ms": start["ms"], "samples": report["samples"], "missed": report["missed"],
-            "reason": report.get("reason"), "page_bytes": read["bytes"],
-            "rss_delta_kib": None if initial is None or final is None else final - initial}
+    return {
+        "start_ms": start["ms"],
+        "samples": report["samples"],
+        "missed": report["missed"],
+        "reason": report.get("reason"),
+        "page_bytes": read["bytes"],
+        "rss_delta_kib": None if initial is None or final is None else final - initial,
+    }
 
 
 async def measure(project, port, shape, count, clients):
@@ -164,13 +189,18 @@ async def measure(project, port, shape, count, clients):
         start = time.perf_counter()
         replies = await asyncio.gather(*(call(c, "snapshot", scope=small) for c in clients[:readers]))
         assert all(data is None or data["node_count"] == 1 for data, _ in replies)
-        summary[f"local_{readers}_readers"] = {"batch_ms": round(elapsed(start), 2), "calls": [s for _, s in replies]}
+        summary[f"local_{readers}_readers"] = {
+            "batch_ms": round(elapsed(start), 2),
+            "calls": [s for _, s in replies],
+        }
         held.extend((client, data) for client, (data, _) in zip(clients, replies) if data)
     if held:
         client, handle = held[0]
         repeated = []
         for _ in range(6):
-            result, stats = await call(client, "query_graph", mode="summary", snapshot_id=handle["snapshot_id"])
+            result, stats = await call(
+                client, "query_graph", mode="summary", snapshot_id=handle["snapshot_id"]
+            )
             assert result["selected_nodes"] == 1
             repeated.append(stats["ms"])
         summary["retained_first_ms"] = repeated[0]
@@ -180,16 +210,25 @@ async def measure(project, port, shape, count, clients):
     if count == 1000 and shape == "hub":
         summary["slow_reader_status_ms"] = await slow_reader(port, clients[1])
     if count == 1000 and shape in {"ring", "hub", "overlap"}:
-        summary["normal_capture_profile"] = await active_budget(project, port, [controls["local_id"], controls["second_id"]])
-    print(json.dumps({"shape": shape, "nodes": count, "wide_bridge": bridge, "wide_mcp": full_stats, **summary}),
-          flush=True)
+        summary["normal_capture_profile"] = await active_budget(
+            project, port, [controls["local_id"], controls["second_id"]]
+        )
+    print(
+        json.dumps(
+            {"shape": shape, "nodes": count, "wide_bridge": bridge, "wide_mcp": full_stats, **summary}
+        ),
+        flush=True,
+    )
     return bool(held)
 
 
 async def run(project, full):
     port = free_port()
-    checks = [(s, n) for s in SHAPES for n in SIZES] if full else [
-        ("chain", 50), ("ring", 200), ("hub", 1000), ("overlap", 5000)]
+    checks = (
+        [(s, n) for s in SHAPES for n in SIZES]
+        if full
+        else [("chain", 50), ("ring", 200), ("hub", 1000), ("overlap", 5000)]
+    )
     exercised = False
     with run_game(project, port):
         await stage(project, "on")
@@ -214,9 +253,12 @@ def main():
         prepare_game(project)
         (project / "desktop.gd").rename(project / "fixture_base.gd")
         shutil.copyfile(ROOT / "tests/benchmark_fixture.gd", project / "desktop.gd")
-        print("Godot tick-copy + worker JSON serialization, TCP time to first byte/read tail, "
-              "raw MCP stdio wall/bytes, cached analysis and finite sampling. Times in ms. "
-              f"ZIP={os.environ.get('UPLOAD_LABS_TEST_MOD_ZIP', '(source tree)')}", flush=True)
+        print(
+            "Godot tick-copy + worker JSON serialization, TCP time to first byte/read tail, "
+            "raw MCP stdio wall/bytes, cached analysis and finite sampling. Times in ms. "
+            f"ZIP={os.environ.get('UPLOAD_LABS_TEST_MOD_ZIP', '(source tree)')}",
+            flush=True,
+        )
         asyncio.run(run(project, args.full))
 
 

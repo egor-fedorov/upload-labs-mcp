@@ -41,17 +41,30 @@ class Client:
 async def stdio(project, port):
     process = await asyncio.create_subprocess_exec(
         str(Path(sys.executable).with_name("upload-labs-mcp")),
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, limit=1024 * 1024,
-        env={**os.environ, "XDG_DATA_HOME": str(project), "UPLOAD_LABS_MCP_PORT": str(port),
-             "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam")},
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        limit=1024 * 1024,
+        env={
+            **os.environ,
+            "XDG_DATA_HOME": str(project),
+            "UPLOAD_LABS_MCP_PORT": str(port),
+            "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam"),
+        },
     )
     client = Client(process)
     try:
-        await client.send("initialize", {"protocolVersion": "2025-11-25", "capabilities": {},
-                                        "clientInfo": {"name": "graph-benchmark", "version": "1"}})
+        await client.send(
+            "initialize",
+            {
+                "protocolVersion": "2025-11-25",
+                "capabilities": {},
+                "clientInfo": {"name": "graph-benchmark", "version": "1"},
+            },
+        )
         await client.send("notifications/initialized", {}, notify=True)
         yield client
     finally:
+        assert process.stdin is not None
         process.stdin.close()
         try:
             await asyncio.wait_for(process.wait(), 4)

@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from test_history import document
+
 from upload_labs_mcp.contracts import MAX_GODOT_INT, MAX_SAFE_INT, MIN_GODOT_INT, DomainError, SnapshotDoc
 from upload_labs_mcp.history import History
 from upload_labs_mcp.transport import WireError, request_at, strict_json
@@ -12,8 +13,15 @@ from upload_labs_mcp.transport import WireError, request_at, strict_json
 def detailed(port_value, metadata):
     unavailable = {"state": "unavailable", "unit": None}
     port = {
-        "id": "p", "name": "", "direction": "internal", "resource": None, "source": None, "targets": [],
-        "count": port_value, "production": None, "required": None,
+        "id": "p",
+        "name": "",
+        "direction": "internal",
+        "resource": None,
+        "source": None,
+        "targets": [],
+        "count": port_value,
+        "production": None,
+        "required": None,
         "metrics": {"count": metadata, "production": unavailable, "required": unavailable},
     }
     return {**document(), "nodes": [{"id": "n", "name": "", "type": "another_mod", "ports": [port]}]}
@@ -23,11 +31,13 @@ class ArchiveValidationTests(unittest.TestCase):
     def test_numeric_domain_preserves_finite_floats_and_exact_int64(self):
         for value in (MIN_GODOT_INT, MAX_GODOT_INT):
             self.assertEqual(strict_json(str(value)), value)
-            SnapshotDoc.model_validate(detailed(None, {"state": "exact_integer", "exact": str(value), "unit": None}))
+            SnapshotDoc.model_validate(
+                detailed(None, {"state": "exact_integer", "exact": str(value), "unit": None})
+            )
         for value in (0, MAX_SAFE_INT, 1e308, 1e-300):
             doc = detailed(value, {"state": "observed", "unit": None, "future_label": "future value"})
             SnapshotDoc.model_validate(strict_json(json.dumps(doc)))
-        self.assertEqual(strict_json(br'"\ud83c\udfae"'), "🎮")
+        self.assertEqual(strict_json(rb'"\ud83c\udfae"'), "🎮")
 
     def test_import_rejects_malformed_documents_before_retaining_them(self):
         archive = "1" * 32

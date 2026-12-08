@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 
 from upload_labs_mcp.contracts import DomainError
-from upload_labs_mcp.history import History, PAGE_LIMIT, wire_size
+from upload_labs_mcp.history import PAGE_LIMIT, History, wire_size
 from upload_labs_mcp.observation import Observations
 
 

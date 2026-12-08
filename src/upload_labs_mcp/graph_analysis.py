@@ -47,7 +47,9 @@ class GraphIndex:
             for port in node.get("ports") or ():
                 self.ports[node["id"], port["id"]] = port
                 if "active_targets" in port:
-                    self.active_targets[node["id"], port["id"]] = {endpoint(t) for t in port["active_targets"]}
+                    self.active_targets[node["id"], port["id"]] = {
+                        endpoint(t) for t in port["active_targets"]
+                    }
                 if isinstance(port.get("resource"), str):
                     self.resources[node["id"]].add(port["resource"])
 
@@ -67,8 +69,9 @@ class GraphIndex:
         self.boundary = sorted((boundary | references).elements())
         scope = snapshot.get("scope", {})
         self.scoped = any(scope.get(k) for k in ("categories", "group_ids", "node_ids"))
-        self.boundary_known = (not self.scoped or bool(scope.get("include_neighbors"))
-                               or self.members <= self.detailed_nodes)
+        self.boundary_known = (
+            not self.scoped or bool(scope.get("include_neighbors")) or self.members <= self.detailed_nodes
+        )
         self.outgoing: dict[str, list[Edge]] = defaultdict(list)
         self.incoming: dict[str, list[Edge]] = defaultdict(list)
         for edge in sorted((Counter(self.edges) | references).elements()):
@@ -89,7 +92,13 @@ class GraphIndex:
 
 
 def _result(mode: str, records: list[Row], reasons: set[str] | None = None, **metadata: Any) -> Row:
-    return {"mode": mode, "records": records, "complete": not reasons, "limits_hit": sorted(reasons or ()), **metadata}
+    return {
+        "mode": mode,
+        "records": records,
+        "complete": not reasons,
+        "limits_hit": sorted(reasons or ()),
+        **metadata,
+    }
 
 
 def _bound(name: str, value: int, low: int, high: int) -> None:
@@ -105,8 +114,17 @@ def _require_node(idx: GraphIndex, node_id: str | None) -> str:
     return node_id
 
 
-def _walk(idx: GraphIndex, mode: str, start: str, destination: str | None, direction: str,
-          resource: str | None, depth_limit: int, node_limit: int, edge_limit: int) -> Row:
+def _walk(
+    idx: GraphIndex,
+    mode: str,
+    start: str,
+    destination: str | None,
+    direction: str,
+    resource: str | None,
+    depth_limit: int,
+    node_limit: int,
+    edge_limit: int,
+) -> Row:
     # Each edge is a physical wire. A port resource on a wire is insufficient
     # evidence for a transfer between two different ports *inside* a node.
     reverse = direction == "upstream"
@@ -157,15 +175,22 @@ def _walk(idx: GraphIndex, mode: str, start: str, destination: str | None, direc
                 onward = neighbors.get(neighbor, ())
                 if resource is not None and onward:
                     reasons.add("unverified_internal_route")
-                    records.append({"kind": "frontier", "node_id": neighbor, "reason": "unverified_internal_route"})
+                    records.append(
+                        {"kind": "frontier", "node_id": neighbor, "reason": "unverified_internal_route"}
+                    )
                 else:
                     queue.append((neighbor, depth + 1))
             if destination == neighbor:
                 break
     if mode == "path":
         if destination not in parent:
-            return _result(mode, [r for r in records if r["kind"] == "frontier"], reasons,
-                           found=None if reasons else False, examined_edges=examined)
+            return _result(
+                mode,
+                [r for r in records if r["kind"] == "frontier"],
+                reasons,
+                found=None if reasons else False,
+                examined_edges=examined,
+            )
         path = []
         current = destination
         while step := parent[current]:
@@ -173,12 +198,16 @@ def _walk(idx: GraphIndex, mode: str, start: str, destination: str | None, direc
             path.append({"kind": "connection", **link(edge)})
         path.reverse()
         return _result(mode, path, found=True, examined_edges=examined)
-    records.extend({"kind": "node", **_summary(idx.nodes.get(key, {"id": key})), "external": key not in idx.members}
-                   for key in sorted(parent))
+    records.extend(
+        {"kind": "node", **_summary(idx.nodes.get(key, {"id": key})), "external": key not in idx.members}
+        for key in sorted(parent)
+    )
     return _result(mode, records, reasons, visited_nodes=len(parent), examined_edges=examined)
 
 
-def _components(nodes: set[str], adjacent: dict[str, set[str]], reverse: dict[str, set[str]]) -> list[list[str]]:
+def _components(
+    nodes: set[str], adjacent: dict[str, set[str]], reverse: dict[str, set[str]]
+) -> list[list[str]]:
     """Kosaraju, iterative so long one-way chains do not use the Python stack."""
     finished = []
     seen = set()
@@ -260,10 +289,23 @@ def _topology(idx: GraphIndex, mode: str, node_limit: int, edge_limit: int) -> R
     return _result(mode, records, reasons, examined_nodes=len(nodes), examined_edges=examined)
 
 
-def query_graph_data(snapshot: Row, mode: str, *, index: GraphIndex | None = None, text: str | None = None,
-                     node_type: str | None = None, category: str | None = None, resource: str | None = None,
-                     node_ids: list[str] | None = None, node_id: str | None = None, target_id: str | None = None,
-                     direction: str = "upstream", max_depth: int = 3, max_nodes: int = 50, max_edges: int = 256) -> Row:
+def query_graph_data(
+    snapshot: Row,
+    mode: str,
+    *,
+    index: GraphIndex | None = None,
+    text: str | None = None,
+    node_type: str | None = None,
+    category: str | None = None,
+    resource: str | None = None,
+    node_ids: list[str] | None = None,
+    node_id: str | None = None,
+    target_id: str | None = None,
+    direction: str = "upstream",
+    max_depth: int = 3,
+    max_nodes: int = 50,
+    max_edges: int = 256,
+) -> Row:
     """Query an existing snapshot. All paths refer to captured nodes and physical wires."""
     _bound("max_depth", max_depth, 0, 12)
     _bound("max_nodes", max_nodes, 1, 500)
@@ -279,8 +321,10 @@ def query_graph_data(snapshot: Row, mode: str, *, index: GraphIndex | None = Non
         reasons = set() if idx.boundary_known else {"boundary_not_captured"}
         if len(idx.boundary) > max_edges:
             reasons.add("max_edges")
-        records = [{"kind": "boundary", "direction": "outgoing" if e[0][0] in idx.members else "incoming",
-                    **link(e)} for e in idx.boundary[:max_edges]]
+        records = [
+            {"kind": "boundary", "direction": "outgoing" if e[0][0] in idx.members else "incoming", **link(e)}
+            for e in idx.boundary[:max_edges]
+        ]
         return _result(mode, records, reasons)
     if mode in {"components", "topology"}:
         return _topology(idx, mode, max_nodes, max_edges)
@@ -289,9 +333,13 @@ def query_graph_data(snapshot: Row, mode: str, *, index: GraphIndex | None = Non
         reasons = set()
         for key in sorted(idx.nodes):
             node = idx.nodes[key]
-            if text and not any(text.casefold() in str(node.get(k, "")).casefold() for k in ("id", "name", "type")):
+            if text and not any(
+                text.casefold() in str(node.get(k, "")).casefold() for k in ("id", "name", "type")
+            ):
                 continue
-            if (node_type and node.get("type") != node_type) or (category and node.get("category") != category):
+            if (node_type and node.get("type") != node_type) or (
+                category and node.get("category") != category
+            ):
                 continue
             if resource:
                 if key not in idx.detailed_nodes:
@@ -316,20 +364,37 @@ def query_graph_data(snapshot: Row, mode: str, *, index: GraphIndex | None = Non
         edges_used = 0
         for key in ids[:max_nodes]:
             node = idx.nodes[key]
-            records.append({**{k: v for k, v in node.items() if k != "ports"}, "kind": "node",
-                            "external": key in idx.external, "ports_captured": key in idx.detailed_nodes})
+            records.append(
+                {
+                    **{k: v for k, v in node.items() if k != "ports"},
+                    "kind": "node",
+                    "external": key in idx.external,
+                    "ports_captured": key in idx.detailed_nodes,
+                }
+            )
             for port in node.get("ports") or ():
                 # Split fan-out lists into records that the MCP application can page.
-                records.append({**{k: v for k, v in port.items() if k not in ("targets", "active_targets")},
-                                "kind": "port", "node_id": key,
-                                "active_targets_known": "active_targets" in port})
+                records.append(
+                    {
+                        **{k: v for k, v in port.items() if k not in ("targets", "active_targets")},
+                        "kind": "port",
+                        "node_id": key,
+                        "active_targets_known": "active_targets" in port,
+                    }
+                )
                 active = {endpoint(t) for t in port.get("active_targets", ())}
                 for target in port.get("targets", ()):
                     if edges_used == max_edges:
                         reasons.add("max_edges")
                         break
-                    records.append({"kind": "port_target", "from": {"node_id": key, "port_id": port["id"]},
-                                    "to": target, "active": endpoint(target) in active if "active_targets" in port else None})
+                    records.append(
+                        {
+                            "kind": "port_target",
+                            "from": {"node_id": key, "port_id": port["id"]},
+                            "to": target,
+                            "active": endpoint(target) in active if "active_targets" in port else None,
+                        }
+                    )
                     edges_used += 1
         return _result(mode, records, reasons)
 
@@ -339,8 +404,13 @@ def query_graph_data(snapshot: Row, mode: str, *, index: GraphIndex | None = Non
         if mode == "path":
             outside = idx.scoped and target_id and target_id not in idx.nodes
             if outside and target_id not in idx.outgoing and target_id not in idx.incoming:
-                return _result(mode, [{"kind": "frontier", "node_id": target_id, "reason": "target_outside_capture"}],
-                               {"selection_boundary"}, found=None, examined_edges=0)
+                return _result(
+                    mode,
+                    [{"kind": "frontier", "node_id": target_id, "reason": "target_outside_capture"}],
+                    {"selection_boundary"},
+                    found=None,
+                    examined_edges=0,
+                )
             destination = target_id if outside else _require_node(idx, target_id)
         return _walk(idx, mode, start, destination, direction, resource, max_depth, max_nodes, max_edges)
     raise AnalysisError("bad_request", f"Unknown graph query mode {mode!r}.")

@@ -25,8 +25,12 @@ class Wire:
     async def send(self, method, params, *, notify=False):
         params = dict(params)
         if self.protocol == MODERN:
-            params["_meta"] = {**params.get("_meta", {}), "io.modelcontextprotocol/protocolVersion": MODERN,
-                               "io.modelcontextprotocol/clientInfo": INFO, "io.modelcontextprotocol/clientCapabilities": {}}
+            params["_meta"] = {
+                **params.get("_meta", {}),
+                "io.modelcontextprotocol/protocolVersion": MODERN,
+                "io.modelcontextprotocol/clientInfo": INFO,
+                "io.modelcontextprotocol/clientCapabilities": {},
+            }
         message = {"jsonrpc": "2.0", "method": method, "params": params}
         if not notify:
             self.seq += 1
@@ -62,7 +66,8 @@ async def running_wire(protocol, settings):
     p = await asyncio.create_subprocess_exec(
         str(Path(sys.executable).with_name("upload-labs-mcp")),
         env={**os.environ, "UPLOAD_LABS_MCP_SETTINGS": str(settings)},
-        stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
         limit=1024 * 1024,
     )
     client = Wire(p, protocol)
@@ -71,13 +76,15 @@ async def running_wire(protocol, settings):
             negotiation, _ = await client.request("server/discover", {})
             assert MODERN in negotiation["supportedVersions"], negotiation
         else:
-            negotiation, _ = await client.request("initialize", {
-                "protocolVersion": protocol, "capabilities": {}, "clientInfo": INFO})
+            negotiation, _ = await client.request(
+                "initialize", {"protocolVersion": protocol, "capabilities": {}, "clientInfo": INFO}
+            )
             assert negotiation["protocolVersion"] == protocol, negotiation
             await client.send("notifications/initialized", {}, notify=True)
         yield client
     finally:
         if p.returncode is None:
+            assert p.stdin is not None
             p.stdin.close()
             try:
                 await asyncio.wait_for(p.wait(), 4)
@@ -107,7 +114,12 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
             name = msg["method"]
             self.methods.append(name)
             if name == "get_status":
-                result = {"status": "ready", "mod_version": "0.5.0", "game_version": "3.0.16", "supports_graph_pages": True}
+                result = {
+                    "status": "ready",
+                    "mod_version": "0.5.0",
+                    "game_version": "3.0.16",
+                    "supports_graph_pages": True,
+                }
             elif name == "get_graph_page":
                 result = {"records": [], "next_cursor": None}
             elif name == "capture_snapshot" and not self.legacy:
@@ -118,9 +130,17 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                     return
                 self.tick += 1
                 result = document(self.tick)
-                result["nodes"] = [{"id": str(i), "name": 'Node "α/\\β" ' + "工" * 36 + str(i),
-                                    "type": "sample", "category": "fixture", "ports": [], "paused": False}
-                                   for i in range(160)]
+                result["nodes"] = [
+                    {
+                        "id": str(i),
+                        "name": 'Node "α/\\β" ' + "工" * 36 + str(i),
+                        "type": "sample",
+                        "category": "fixture",
+                        "ports": [],
+                        "paused": False,
+                    }
+                    for i in range(160)
+                ]
             else:
                 reply = {"protocol": "upload-labs/1", "error": {"code": "unknown_method", "message": name}}
                 writer.write(json.dumps(reply).encode() + b"\n")
@@ -148,8 +168,12 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                     self.assertNotIn("ctx", snapshot["inputSchema"].get("properties", {}))
                     capture, _ = await wire.tool("snapshot", progress="tick")
                     ref = self.payload(capture)["data"]["snapshot_id"]
-                    progress = [n["params"] for n in wire.notifications if n["method"] == "notifications/progress"]
-                    self.assertEqual([(n["progressToken"], n["progress"]) for n in progress], [("tick", 0), ("tick", 1)])
+                    progress = [
+                        n["params"] for n in wire.notifications if n["method"] == "notifications/progress"
+                    ]
+                    self.assertEqual(
+                        [(n["progressToken"], n["progress"]) for n in progress], [("tick", 0), ("tick", 1)]
+                    )
                     options = {"mode": "search", "text": "Node", "snapshot_id": ref, "max_nodes": 500}
                     ids = []
                     pages = 0
@@ -186,11 +210,15 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                 self.cancelled.clear()
                 pending = await wire.send("tools/call", {"name": "observe", "arguments": {"action": "start"}})
                 await asyncio.wait_for(self.entered.wait(), 3)
-                await wire.send("notifications/cancelled", {"requestId": pending, "reason": "test"}, notify=True)
+                await wire.send(
+                    "notifications/cancelled", {"requestId": pending, "reason": "test"}, notify=True
+                )
                 await asyncio.wait_for(self.cancelled.wait(), 3)
                 self.held = False
-                started, _ = await wire.tool("observe", {"action": "start", "interval_seconds": 0.25,
-                                                        "duration_seconds": 60, "max_samples": 60})
+                started, _ = await wire.tool(
+                    "observe",
+                    {"action": "start", "interval_seconds": 0.25, "duration_seconds": 60, "max_samples": 60},
+                )
                 self.assertEqual(self.payload(started)["data"]["status"], "running")
                 self.held = True
                 self.entered.clear()

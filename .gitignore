@@ -4,3 +4,4 @@ __pycache__/
 .godot/
 build/
 dist/
+.ruff_cache/

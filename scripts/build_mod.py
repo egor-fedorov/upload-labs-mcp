@@ -20,7 +20,11 @@ def build(target: Path) -> None:
     sources = {}
     for path in (ROOT / MOD).rglob("*"):
         relative = path.relative_to(ROOT / MOD)
-        if path.is_file() and path.suffix in RUNTIME_SUFFIXES and not any(p.startswith(".") for p in relative.parts):
+        if (
+            path.is_file()
+            and path.suffix in RUNTIME_SUFFIXES
+            and not any(p.startswith(".") for p in relative.parts)
+        ):
             sources[MOD / relative] = path
     sources[MOD / "LICENSE"] = ROOT / "LICENSE"
     target.parent.mkdir(exist_ok=True, parents=True)

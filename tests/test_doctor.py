@@ -59,7 +59,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(self.resolve(settings=stored).port, 51515)
 
     def test_invalid_settings_and_port(self):
-        for port in ["0", "99999", "abc", "١", "", "7"*6000]:
+        for port in ["0", "99999", "abc", "١", "", "7" * 6000]:
             self.env["UPLOAD_LABS_MCP_PORT"] = port
             self.assertEqual(self.resolve().error.code, "invalid_config")
         settings = self.home / "settings"
@@ -107,12 +107,22 @@ class DiscoveryTests(unittest.TestCase):
 
     def test_duplicate_archives_are_identified_by_manifest(self):
         apps, game = install(self.root)
-        for folder, mod_id in [(game / "mods", "EgorFedorov-UploadLabsMCP"),
-                               (apps / "workshop/content/3606890/123", "Egorf-UploadLabsMCP")]:
+        for folder, mod_id in [
+            (game / "mods", "EgorFedorov-UploadLabsMCP"),
+            (apps / "workshop/content/3606890/123", "Egorf-UploadLabsMCP"),
+        ]:
             folder.mkdir(parents=True)
             with ZipFile(folder / "bundle.zip", "w") as archive:
-                archive.writestr(f"mods-unpacked/{mod_id}/manifest.json", json.dumps({
-                    "name": "UploadLabsMCP", "namespace": mod_id.split("-")[0], "version_number": "0.5.0"}))
+                archive.writestr(
+                    f"mods-unpacked/{mod_id}/manifest.json",
+                    json.dumps(
+                        {
+                            "name": "UploadLabsMCP",
+                            "namespace": mod_id.split("-")[0],
+                            "version_number": "0.5.0",
+                        }
+                    ),
+                )
         report = doctor._report(self.resolve(inventory=True))
         self.assertEqual({m["source"] for m in report["installations"][0]["mods"]}, {"workshop", "manual"})
         self.assertTrue(any("Multiple copies" in w for w in report["issues"]))
@@ -125,8 +135,14 @@ class DoctorHandshakeTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.dict(os.environ, {"UPLOAD_LABS_MCP_STEAM_ROOT": str(root)}, clear=True))
         settings = root / FILENAME
         from importlib.metadata import version
-        probe = AsyncMock(return_value={"status": "ready", "mod_version": version("upload-labs-mcp"),
-                                        "game_version": "3.0.16"})
+
+        probe = AsyncMock(
+            return_value={
+                "status": "ready",
+                "mod_version": version("upload-labs-mcp"),
+                "game_version": "3.0.16",
+            }
+        )
         with patch("upload_labs_mcp.transport.request_at", probe):
             save(settings, False)
             disabled = await doctor.diagnose(settings)

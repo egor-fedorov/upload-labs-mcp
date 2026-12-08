@@ -57,8 +57,12 @@ def client_for(project, port):
         stdio_client(
             StdioServerParameters(
                 command=str(Path(sys.executable).with_name("upload-labs-mcp")),
-                env={"UPLOAD_LABS_MCP_PORT": str(port), "XDG_DATA_HOME": str(project), "XDG_STATE_HOME": str(project / "state"),
-                     "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam")},
+                env={
+                    "UPLOAD_LABS_MCP_PORT": str(port),
+                    "XDG_DATA_HOME": str(project),
+                    "XDG_STATE_HOME": str(project / "state"),
+                    "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam"),
+                },
             )
         )
     )
@@ -114,8 +118,20 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 tools = (await client.list_tools()).tools
                 names = {t.name for t in tools}
                 local_state = {"snapshot", "observe"}
-                self.assertEqual(names, {"get_status", "get_graph", "get_node", "list_groups", "get_graph_page",
-                                         "query_graph", "compare_snapshots", "diagnose"} | local_state)
+                self.assertEqual(
+                    names,
+                    {
+                        "get_status",
+                        "get_graph",
+                        "get_node",
+                        "list_groups",
+                        "get_graph_page",
+                        "query_graph",
+                        "compare_snapshots",
+                        "diagnose",
+                    }
+                    | local_state,
+                )
                 self.assertEqual({t.name for t in tools if not t.annotations.read_only_hint}, local_state)
                 self.assertTrue(all(tool.output_schema["type"] == "object" for tool in tools))
 
@@ -138,9 +154,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     self.assertTrue((await client.call_tool("get_graph")).is_error)
                     await stage(project, "empty")
                     self.assertEqual((await read("get_status"))["status"], "ready")
-                    self.assertEqual(
-                        await read("get_graph"), {"nodes": [], "connections": []}
-                    )
+                    self.assertEqual(await read("get_graph"), {"nodes": [], "connections": []})
                     await stage(project, "branch")
 
                     # A client waiting to finish its line must not hold up MCP or the game.
@@ -160,16 +174,12 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     ids = {node["name"]: node["id"] for node in graph["nodes"]}
                     self.assertEqual(set(ids), {"Source", "Left", "Right", "Isolated"})
                     output = {"node_id": ids["Source"], "port_id": "out"}
-                    targets = [
-                        {"node_id": ids[n], "port_id": "in"} for n in ("Left", "Right")
-                    ]
+                    targets = [{"node_id": ids[n], "port_id": "in"} for n in ("Left", "Right")]
                     self.assertCountEqual(
                         graph["connections"],
                         [{"from": output, "to": target} for target in targets],
                     )
-                    (port_info,) = (await read("get_node", node_id=ids["Right"]))[
-                        "ports"
-                    ]
+                    (port_info,) = (await read("get_node", node_id=ids["Right"]))["ports"]
                     self.assertEqual(port_info["source"], output)
                     self.assertEqual(port_info["count"], 0)
                     self.assertIsNone(port_info["required"])
@@ -179,14 +189,10 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         (await read("get_graph"))["connections"],
                         [{"from": output, "to": targets[0]}],
                     )
-                    (port_info,) = (await read("get_node", node_id=ids["Right"]))[
-                        "ports"
-                    ]
+                    (port_info,) = (await read("get_node", node_id=ids["Right"]))["ports"]
                     self.assertIsNone(port_info["source"])
                     await stage(project, "delete")
-                    stale = await client.call_tool(
-                        "get_node", {"node_id": ids["Right"]}
-                    )
+                    stale = await client.call_tool("get_node", {"node_id": ids["Right"]})
                     self.assertTrue(stale.is_error)
                     self.assertIn("node_not_found", stale.content[0].text)
 
@@ -223,10 +229,18 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(status["mod_version"], status["server_version"])
                 groups = await read("list_groups")
                 counts = {c["id"]: c["node_count"] for c in groups["categories"]}
-                self.assertEqual(counts, {
-                    "network": 1, "hacking": 2, "research": 1, "mod_power": 1,
-                    "uncategorized": 1, "factory": 0, "utility": 2,
-                })
+                self.assertEqual(
+                    counts,
+                    {
+                        "network": 1,
+                        "hacking": 2,
+                        "research": 1,
+                        "mod_power": 1,
+                        "uncategorized": 1,
+                        "factory": 0,
+                        "utility": 2,
+                    },
+                )
                 a, b = groups["node_groups"]
                 self.assertEqual(a["name"], b["name"])
                 self.assertNotEqual(a["id"], b["id"])
@@ -236,13 +250,15 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(internal["connections"], [])
                 expanded = await graph_names(
                     [*hacking, "Network", "Research"],
-                    categories=["hacking"], include_neighbors=True,
+                    categories=["hacking"],
+                    include_neighbors=True,
                 )
                 ids = {n["name"]: n["id"] for n in expanded["nodes"]}
                 self.assertCountEqual(expanded["external_node_ids"], [ids["Network"], ids["Research"]])
                 self.assertTrue(all("ports" not in n for n in expanded["nodes"]))
-                detailed = await read("get_graph", categories=["hacking"], include_ports=True,
-                                      include_neighbors=True)
+                detailed = await read(
+                    "get_graph", categories=["hacking"], include_ports=True, include_neighbors=True
+                )
                 self.assertEqual(detailed["connections"], expanded["connections"])
                 self.assertCountEqual(detailed["external_node_ids"], expanded["external_node_ids"])
                 for node in detailed["nodes"]:
@@ -250,15 +266,18 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         self.assertNotIn("ports", node)
                     else:
                         self.assertEqual(node, await read("get_node", node_id=node["id"]))
-                framed = await read("get_graph", group_ids=[a["id"]], categories=["hacking"],
-                                    include_ports=True)
+                framed = await read(
+                    "get_graph", group_ids=[a["id"]], categories=["hacking"], include_ports=True
+                )
                 (hack,) = framed["nodes"]
                 self.assertEqual(hack["name"], "Hack")
                 self.assertEqual(hack["ports"][0]["source"]["node_id"], ids["Network"])
                 self.assertEqual(framed["connections"], [])
                 edges = [
-                    {"from": {"node_id": ids[left], "port_id": "out"},
-                     "to": {"node_id": ids[right], "port_id": "in"}}
+                    {
+                        "from": {"node_id": ids[left], "port_id": "out"},
+                        "to": {"node_id": ids[right], "port_id": "in"},
+                    }
                     for left, right in [("Network", "Hack"), ("Hack", "Research")]
                 ]
                 self.assertCountEqual(expanded["connections"], edges)
@@ -298,9 +317,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
 
             with run_game(project, initial_port):
                 initial = await stage(project, "inspect")
-                self.assertEqual(
-                    initial, {"enabled": False, "port": str(initial_port), "error": ""}
-                )
+                self.assertEqual(initial, {"enabled": False, "port": str(initial_port), "error": ""})
                 self.assertEqual(await status(), "offline")
                 self.assertTrue((await stage(project, "on"))["enabled"])
                 self.assertEqual(await status(), "loading")
@@ -327,9 +344,7 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
 
             with run_game(project, initial_port):
                 saved = await stage(project, "inspect")
-                self.assertEqual(
-                    saved, {"enabled": True, "port": str(new_port), "error": ""}
-                )
+                self.assertEqual(saved, {"enabled": True, "port": str(new_port), "error": ""})
                 reader, writer = await asyncio.open_connection("127.0.0.1", new_port)
                 try:
                     writer.write(b'{"protocol":')
@@ -344,17 +359,13 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(offline["status"], "offline")
                 self.assertEqual(offline["reason"], "disabled")
                 self.assertIsNone(offline["supports_graph_filters"])
-                self.assertEqual(
-                    (await stage(project, f"apply {initial_port}"))["error"], ""
-                )
+                self.assertEqual((await stage(project, f"apply {initial_port}"))["error"], "")
                 with self.assertRaises(ConnectionRefusedError):
                     await asyncio.open_connection("127.0.0.1", initial_port)
 
             with run_game(project, new_port):
                 saved = await stage(project, "inspect")
-                self.assertEqual(
-                    saved, {"enabled": False, "port": str(initial_port), "error": ""}
-                )
+                self.assertEqual(saved, {"enabled": False, "port": str(initial_port), "error": ""})
                 self.assertEqual(await status(), "offline")
 
 
@@ -372,8 +383,7 @@ class LegacyBridge(unittest.IsolatedAsyncioTestCase):
                     reply = {"result": {"nodes": [], "connections": []}}
                 else:
                     reply = {"error": {"code": "unknown_method", "message": "Unknown bridge method."}}
-                reply["protocol"] = "upload-labs/1"
-                writer.write(json.dumps(reply).encode() + b"\n")
+                writer.write(json.dumps({"protocol": "upload-labs/1", **reply}).encode() + b"\n")
                 await writer.drain()
             finally:
                 writer.close()
@@ -397,5 +407,14 @@ class LegacyBridge(unittest.IsolatedAsyncioTestCase):
             page = await client.call_tool("get_graph_page")
             self.assertTrue(page.is_error)
             self.assertIn("0.5.0", page.content[0].text)
-        self.assertEqual(methods, ["get_status", "get_graph", "list_groups", "get_filtered_graph",
-                                   "get_detailed_graph", "get_graph_page"])
+        self.assertEqual(
+            methods,
+            [
+                "get_status",
+                "get_graph",
+                "list_groups",
+                "get_filtered_graph",
+                "get_detailed_graph",
+                "get_graph_page",
+            ],
+        )

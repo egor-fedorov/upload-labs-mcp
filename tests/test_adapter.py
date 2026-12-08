@@ -7,6 +7,7 @@ import unittest
 from pathlib import Path
 
 from test_integration import free_port, prepare_game, run_game, stage
+
 from upload_labs_mcp.transport import WireError, request_at
 
 
@@ -53,7 +54,7 @@ class TickAdapter(unittest.IsolatedAsyncioTestCase):
     async def test_measurements_and_provenance(self):
         await stage(self.project, "recipe")
         nodes = {n["name"]: n for n in (await self.capture())["nodes"]}
-        port, = nodes["Crafter"]["ports"]
+        (port,) = nodes["Crafter"]["ports"]
         self.assertEqual(port["role"], "process_input")
         self.assertEqual(port["metrics"]["count"], {"unit": "text", "state": "observed", "kind": "stock"})
         self.assertEqual(port["metrics"]["production"]["state"], "unavailable")
@@ -68,7 +69,9 @@ class TickAdapter(unittest.IsolatedAsyncioTestCase):
         sample = await self.capture(detail="detailed")
         port = next(n["ports"][0] for n in sample["nodes"] if n["name"] == "Source")
         self.assertEqual(port["metrics"]["required"]["state"], "unsupported")
-        self.assertEqual((await request_at(self.port, "get_resource_info", resource_id="text"))["name"], "Text")
+        self.assertEqual(
+            (await request_at(self.port, "get_resource_info", resource_id="text"))["name"], "Text"
+        )
         await stage(self.project, "invalid_ports")
         with self.assertRaisesRegex(WireError, "adapter_incompatible"):
             await self.capture()

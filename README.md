@@ -36,11 +36,10 @@ The 0.6.0 candidate is built locally from this checkout. See the [candidate buil
 4. Install the Python server in a virtual environment. From a source checkout, run
 
    ```bash
-   uv venv --python '>=3.11'
-   uv pip install .
+   uv sync --locked --no-dev
    ```
 
-   For a downloaded release, run `uv pip install /path/to/upload_labs_mcp-0.6.0-py3-none-any.whl`.
+   For a downloaded release, create the environment with `uv venv --python '>=3.11'`, then run `uv pip install /path/to/upload_labs_mcp-0.6.0-py3-none-any.whl`.
 
 5. Run `.venv/bin/upload-labs-mcp doctor` to verify the selected game, mod, profile and port. Register the server with Codex, then open a new session.
 
@@ -116,10 +115,19 @@ Before settings are saved, the initial port is `37689` or the value of `UPLOAD_L
 
 ## Development
 
-Install the Python package with `uv pip install -e .` to test changes from the working tree. The integration test also needs Godot 4.7 available as `godot` on your PATH. It runs the mod on a disposable scene and calls the server through stdio. It covers branching connections, a deleted node, missing and zero measurements, and reconnecting after the game restarts. It also exercises the preference controls, occupied ports, and discovery across Steam libraries.
+Use uv to install the project and its development tools from the committed lockfile. Run the same lint, formatting and type checks as CI from the repository root.
 
 ```bash
-.venv/bin/python -m unittest discover -s tests -v
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked ty check
+```
+
+Use `uv run --locked ruff format .` to apply formatting. The integration suite needs Godot 4.7 on your PATH as `godot`. It runs the mod on a disposable scene and calls the server through stdio.
+
+```bash
+uv run --locked python -m unittest discover -s tests -v
 ```
 
 ### Performance measurements

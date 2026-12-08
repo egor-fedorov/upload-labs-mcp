@@ -40,8 +40,21 @@ def main():
         prepare_game(project)
         shutil.copy(ROOT / "tests/benchmark_pages.gd", project)
         result = subprocess.run(
-            ["godot", "--headless", "--fixed-fps", "60", "--path", tmp, "--script", "res://benchmark_pages.gd"],
-            capture_output=True, text=True, env={**os.environ, "XDG_DATA_HOME": tmp}, timeout=120, check=True,
+            [
+                "godot",
+                "--headless",
+                "--fixed-fps",
+                "60",
+                "--path",
+                tmp,
+                "--script",
+                "res://benchmark_pages.gd",
+            ],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "XDG_DATA_HOME": tmp},
+            timeout=120,
+            check=True,
         )
         if "SCRIPT ERROR" in result.stderr or result.stdout.count("Paged:") != 4:
             raise RuntimeError(result.stdout + result.stderr)

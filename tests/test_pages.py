@@ -83,8 +83,9 @@ class GraphPages(unittest.IsolatedAsyncioTestCase):
             for entry in node.pop("ports", []):
                 port = entry.copy()
                 key = (node["id"], port["id"])
-                self.assertCountEqual(targets.get(key, []),
-                                      [(t["node_id"], t["port_id"]) for t in port.pop("targets")])
+                self.assertCountEqual(
+                    targets.get(key, []), [(t["node_id"], t["port_id"]) for t in port.pop("targets")]
+                )
                 self.assertEqual(ports.pop(key), port)
             self.assertEqual(nodes.pop(node["id"]), node)
         self.assertFalse(nodes)
@@ -95,10 +96,16 @@ class GraphPages(unittest.IsolatedAsyncioTestCase):
             self.assertTrue((await self.read("get_status"))["supports_graph_pages"])
             await stage(self.project, "scopes")
             group = (await self.read("list_groups"))["node_groups"][0]["id"]
-            for args in [{}, {"categories": ["factory"]}, {"categories": ["hacking"], "include_ports": True},
-                         {"group_ids": [group], "include_neighbors": True, "include_ports": True},
-                         {"categories": ["mod_power", "hacking"], "include_neighbors": True}]:
-                self.compare(await self.collect(await self.page(**args)), await self.read("get_graph", **args))
+            for args in [
+                {},
+                {"categories": ["factory"]},
+                {"categories": ["hacking"], "include_ports": True},
+                {"group_ids": [group], "include_neighbors": True, "include_ports": True},
+                {"categories": ["mod_power", "hacking"], "include_neighbors": True},
+            ]:
+                self.compare(
+                    await self.collect(await self.page(**args)), await self.read("get_graph", **args)
+                )
             await stage(self.project, "long_name")
             await self.fails("record_too_large", categories=["utility"])
             await self.fails("unknown_category", categories=["typo"])

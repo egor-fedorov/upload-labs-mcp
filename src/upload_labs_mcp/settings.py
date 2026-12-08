@@ -135,7 +135,12 @@ def _installation(steamapps: Path, data: Path, issues: list[str]) -> Installatio
         if not isinstance(app, dict) or app.get("appid") != APP_ID:
             raise ValueError("unexpected app ID")
         dirname = app["installdir"]
-        if not isinstance(dirname, str) or not dirname or Path(dirname).name != dirname or dirname in {".", ".."}:
+        if (
+            not isinstance(dirname, str)
+            or not dirname
+            or Path(dirname).name != dirname
+            or dirname in {".", ".."}
+        ):
             raise ValueError("invalid installation directory")
         directory = steamapps / "common" / dirname
         depots = app.get("InstalledDepots", {})
@@ -148,10 +153,14 @@ def _installation(steamapps: Path, data: Path, issues: list[str]) -> Installatio
             linux = linux and "3606892" in depots
         if windows != linux:
             runtime = "proton" if windows else "native"
-            settings = steamapps / "compatdata" / APP_ID / SETTINGS if windows else data / "Upload Labs" / FILENAME
+            settings = (
+                steamapps / "compatdata" / APP_ID / SETTINGS if windows else data / "Upload Labs" / FILENAME
+            )
             return Installation(steamapps, directory, runtime, app.get("buildid"), settings, True)
         runtime = "ambiguous" if windows else "missing"
-        issues.append(f"{directory}: {'two installed runtimes' if windows else 'no matching game executable'}")
+        issues.append(
+            f"{directory}: {'two installed runtimes' if windows else 'no matching game executable'}"
+        )
         return Installation(steamapps, directory, runtime, app.get("buildid"), None, False)
     except FileNotFoundError:
         return None
@@ -168,9 +177,12 @@ def discover(env: Mapping[str, str], home: Path, issues: list[str]) -> list[Inst
         user_data = root.parent if root in {flatpak / "data/Steam", flatpak / ".local/share/Steam"} else data
         roots = [(root, user_data)]
     else:
-        roots = [(data / "Steam", data), (home / ".steam/steam", data),
-                 (flatpak / "data/Steam", flatpak / "data"),
-                 (flatpak / ".local/share/Steam", flatpak / ".local/share")]
+        roots = [
+            (data / "Steam", data),
+            (home / ".steam/steam", data),
+            (flatpak / "data/Steam", flatpak / "data"),
+            (flatpak / ".local/share/Steam", flatpak / ".local/share"),
+        ]
     installs = []
     visited = set()
     for root, user_data in roots:
@@ -197,8 +209,13 @@ def discover(env: Mapping[str, str], home: Path, issues: list[str]) -> list[Inst
     return installs
 
 
-def resolve_connection(*, settings: Path | None = None, inventory: bool = False,
-                       env: Mapping[str, str] | None = None, home: Path | None = None) -> Connection:
+def resolve_connection(
+    *,
+    settings: Path | None = None,
+    inventory: bool = False,
+    env: Mapping[str, str] | None = None,
+    home: Path | None = None,
+) -> Connection:
     """Read fresh preferences; doctor can request all detected installations as well."""
     env = os.environ if env is None else env
     conn = Connection()
@@ -215,15 +232,19 @@ def resolve_connection(*, settings: Path | None = None, inventory: bool = False,
     else:
         viable = [install for install in conn.installs if install.usable]
         if len(viable) > 1 or any(i.runtime == "ambiguous" for i in conn.installs):
-            conn.error = ConfigurationError("ambiguous_installation",
-                "Multiple Upload Labs installations are possible. Set UPLOAD_LABS_MCP_SETTINGS to the active settings file.")
+            conn.error = ConfigurationError(
+                "ambiguous_installation",
+                "Multiple Upload Labs installations are possible. Set UPLOAD_LABS_MCP_SETTINGS to the active settings file.",
+            )
             return conn
         if viable:
             conn.settings = viable[0].settings
             conn.settings_source = viable[0].runtime
         elif conn.installs or conn.issues:
-            conn.error = ConfigurationError("invalid_config",
-                "Steam installation data is incomplete. Check your Steam library or set UPLOAD_LABS_MCP_SETTINGS.")
+            conn.error = ConfigurationError(
+                "invalid_config",
+                "Steam installation data is incomplete. Check your Steam library or set UPLOAD_LABS_MCP_SETTINGS.",
+            )
             return conn
     if conn.settings:
         try:
@@ -237,12 +258,16 @@ def resolve_connection(*, settings: Path | None = None, inventory: bool = False,
             return conn
         except FileNotFoundError:
             if explicit:
-                conn.error = ConfigurationError("invalid_config",
-                    f"Settings file {conn.settings} does not exist. Correct the explicit path or apply the port in Preferences.")
+                conn.error = ConfigurationError(
+                    "invalid_config",
+                    f"Settings file {conn.settings} does not exist. Correct the explicit path or apply the port in Preferences.",
+                )
                 return conn
         except (OSError, ValueError) as exc:
-            conn.error = ConfigurationError("invalid_config",
-                f"Cannot read {conn.settings}: {exc}. Open Upload Labs Preferences and apply the port again.")
+            conn.error = ConfigurationError(
+                "invalid_config",
+                f"Cannot read {conn.settings}: {exc}. Open Upload Labs Preferences and apply the port again.",
+            )
             return conn
     value = env.get("UPLOAD_LABS_MCP_PORT")
     if value is None:
@@ -252,7 +277,9 @@ def resolve_connection(*, settings: Path | None = None, inventory: bool = False,
         if re.fullmatch(r"[0-9]{1,5}", digits) and int(digits) <= 65535:
             conn.port, conn.port_source = int(digits), "environment"
         else:
-            conn.error = ConfigurationError("invalid_config", "Set UPLOAD_LABS_MCP_PORT to an integer from 1 to 65535.")
+            conn.error = ConfigurationError(
+                "invalid_config", "Set UPLOAD_LABS_MCP_PORT to an integer from 1 to 65535."
+            )
     return conn
 
 

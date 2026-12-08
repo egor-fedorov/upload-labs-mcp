@@ -14,13 +14,13 @@ from .contracts import (
     DifferencePage,
     DomainError,
     IdList,
-    QueryPage,
     ObservationInfo,
     Outcome,
+    QueryPage,
     Reference,
     Scope,
 )
-from .history import History, compact, memory_size, wire_size, PAGE_LIMIT
+from .history import PAGE_LIMIT, History, compact, memory_size, wire_size
 from .observation import Observations
 from .settings import BridgeError
 
@@ -63,7 +63,7 @@ class Analytics:
 
     def indexed(self, ref, doc):
         entry = self.history.entries[ref["snapshot_id"]]
-        index = getattr(entry, "index", None)
+        index = entry.index
         if index is None:
             index = analysis.GraphIndex(doc)
             # Charge even shared objects conservatively; the request still works
@@ -267,7 +267,9 @@ def register(mcp: MCPServer, api: Analytics):
         async def run():
             if cursor:
                 if action != "read" or scope is not None or watch_id is not None:
-                    raise DomainError("bad_request", "Continue with the cursor and read action alone.", "input")
+                    raise DomainError(
+                        "bad_request", "Continue with the cursor and read action alone.", "input"
+                    )
                 return api.history.page(cursor=cursor, tool="observe")
             if action == "start" and not watch_id:
                 await ctx.report_progress(0, 1, "Waiting for the first observation")

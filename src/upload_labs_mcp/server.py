@@ -1,7 +1,7 @@
 """Serve live Upload Labs data over MCP stdio."""
 
-from functools import wraps
 import sys
+from collections.abc import Awaitable
 from contextlib import asynccontextmanager
 from importlib.metadata import version
 from typing import Annotated
@@ -10,12 +10,10 @@ from mcp import types
 from mcp.server import MCPServer
 
 from . import contracts
-from .settings import BridgeError, GameOffline
-from .service import Analytics, register
 from .history import compact
+from .service import READ, Analytics, register
+from .settings import BridgeError, GameOffline
 from .transport import request
-
-READ_ONLY = types.ToolAnnotations(readOnlyHint=True, destructiveHint=False, openWorldHint=False)
 
 SERVER_VERSION = version("upload-labs-mcp")
 
@@ -33,35 +31,34 @@ async def lifespan(app):
 mcp = MCPServer("Upload Labs", version=SERVER_VERSION, lifespan=lifespan)
 
 
-def legacy_result(function):
-    @wraps(function)
-    async def wrapped(*args, **kwargs):
-        try:
-            value = await function(*args, **kwargs)
-            failed = False
-        except BridgeError as exc:
-            value = {
-                "error": {
-                    "code": getattr(exc, "code", "config_invalid"),
-                    "stage": getattr(exc, "stage", "bridge"),
-                    "retryable": getattr(exc, "code", "") in {"scene_loading", "timeout"},
-                    "hint": str(exc),
-                }
+async def legacy_result(operation: Awaitable[dict]) -> types.CallToolResult:
+    try:
+        value = await operation
+        failed = False
+    except BridgeError as exc:
+        value = {
+            "error": {
+                "code": getattr(exc, "code", "config_invalid"),
+                "stage": getattr(exc, "stage", "bridge"),
+                "retryable": getattr(exc, "code", "") in {"scene_loading", "timeout"},
+                "hint": str(exc),
             }
-            failed = True
-        return types.CallToolResult(
-            is_error=failed,
-            content=[types.TextContent(type="text", text=compact(value))],
-            structured_content=value,
-        )
+        }
+        failed = True
+    return types.CallToolResult(
+        is_error=failed,
+        content=[types.TextContent(type="text", text=compact(value))],
+        structured_content=value,
+    )
 
-    return wrapped
 
-
-@mcp.tool(annotations=READ_ONLY)
-@legacy_result
+@mcp.tool(annotations=READ)
 async def get_status() -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Status]]:
     """Report availability, offline reason, component versions and graph capabilities."""
+    return await legacy_result(_status())
+
+
+async def _status() -> dict:
     try:
         result = await request("get_status")
     except GameOffline as exc:
@@ -77,15 +74,13 @@ async def get_status() -> Annotated[types.CallToolResult, contracts.LegacyResult
     }
 
 
-@mcp.tool(annotations=READ_ONLY)
-@legacy_result
+@mcp.tool(annotations=READ)
 async def list_groups() -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Groups]]:
     """Discover category IDs with live node counts and player Node Group IDs and names."""
-    return await request("list_groups")
+    return await legacy_result(request("list_groups"))
 
 
-@mcp.tool(annotations=READ_ONLY)
-@legacy_result
+@mcp.tool(annotations=READ)
 async def get_graph(
     categories: list[str] | None = None,
     group_ids: list[str] | None = None,
@@ -111,12 +106,11 @@ async def get_graph(
     }
     if selectors or include_neighbors or include_ports:
         method = "get_detailed_graph" if include_ports else "get_filtered_graph"
-        return await request(method, **selectors, include_neighbors=include_neighbors)
-    return await request("get_graph")
+        return await legacy_result(request(method, **selectors, include_neighbors=include_neighbors))
+    return await legacy_result(request("get_graph"))
 
 
-@mcp.tool(annotations=READ_ONLY)
-@legacy_result
+@mcp.tool(annotations=READ)
 async def get_graph_page(
     categories: list[str] | None = None,
     group_ids: list[str] | None = None,
@@ -140,19 +134,19 @@ async def get_graph_page(
         "include_neighbors": include_neighbors,
         "cursor": cursor,
     }
-    page = await request("get_graph_page", **{key: val for key, val in options.items() if val is not None})
-    return page
+    return await legacy_result(
+        request("get_graph_page", **{key: val for key, val in options.items() if val is not None})
+    )
 
 
-@mcp.tool(annotations=READ_ONLY)
-@legacy_result
+@mcp.tool(annotations=READ)
 async def get_node(node_id: str) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Node]]:
     """Inspect one node by ID from get_graph, including its ports, neighbors and metrics.
 
     A port's source feeds it and its targets receive from it. Count, production and
     required are raw in-game measurements. A null measurement is unavailable.
     """
-    return await request("get_node", node_id=node_id)
+    return await legacy_result(request("get_node", node_id=node_id))
 
 
 register(mcp, analytics)

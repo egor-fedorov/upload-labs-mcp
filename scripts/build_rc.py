@@ -26,18 +26,27 @@ def build_pair(stage: Path, expected: str) -> dict[str, str]:
     out.mkdir()
     for name in ("README.md", "LICENSE", "pyproject.toml"):
         shutil.copyfile(ROOT / name, source / name)
-    shutil.copytree(ROOT / "src", source / "src",
-                    ignore=shutil.ignore_patterns("*.egg-info", "__pycache__", "*.pyc"))
+    shutil.copytree(
+        ROOT / "src", source / "src", ignore=shutil.ignore_patterns("*.egg-info", "__pycache__", "*.pyc")
+    )
     build(out / f"{MOD.name}.zip")
     env = {**os.environ, "SOURCE_DATE_EPOCH": "315532800", "PYTHONHASHSEED": "0", "TZ": "UTC"}
     subprocess.run(
-        [sys.executable, "-c", "from setuptools import build_meta; import sys; build_meta.build_wheel(sys.argv[1])",
-         str(out)], cwd=source, env=env, stdout=subprocess.DEVNULL, check=True,
+        [
+            sys.executable,
+            "-c",
+            "from setuptools import build_meta; import sys; build_meta.build_wheel(sys.argv[1])",
+            str(out),
+        ],
+        cwd=source,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        check=True,
     )
-    wheel, = out.glob("*.whl")
+    (wheel,) = out.glob("*.whl")
     normalized = wheel.with_suffix(".tmp")
     with ZipFile(wheel) as archive, ZipFile(normalized, "w") as canonical:
-        metadata_file, = (name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
+        (metadata_file,) = (name for name in archive.namelist() if name.endswith(".dist-info/METADATA"))
         actual = BytesParser().parsebytes(archive.read(metadata_file))["Version"]
         if actual != expected:
             raise ValueError(f"Wheel version {actual} differs from manifest {expected}")

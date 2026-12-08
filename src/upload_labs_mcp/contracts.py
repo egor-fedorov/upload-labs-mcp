@@ -5,7 +5,6 @@ from typing import Annotated, Any, Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator, model_validator
 
-
 MIN_GODOT_INT = -(1 << 63)
 MAX_GODOT_INT = (1 << 63) - 1
 MAX_SAFE_INT = (1 << 53) - 1
@@ -46,7 +45,7 @@ class Metric(Model):
             integer = int(self.exact)
             if not MIN_GODOT_INT <= integer <= MAX_GODOT_INT or str(integer) != self.exact:
                 raise ValueError("Expected a canonical signed 64-bit integer.")
-        if "value" in self.model_extra:
+        if self.model_extra and "value" in self.model_extra:
             raise ValueError("A metric value belongs on the port, outside its metadata.")
         return self
 
@@ -280,19 +279,22 @@ class ResultRecord(Model):
     kind: str
 
 
-class AnalysisPage(Model):
-    records: list[ResultRecord]
+T = TypeVar("T")
+
+
+class AnalysisPage(Model, Generic[T]):
+    records: list[T]
     next_cursor: str | None
     complete: bool
 
 
-class QueryPage(AnalysisPage):
+class QueryPage(AnalysisPage[ResultRecord]):
     mode: str
     limits_hit: list[str]
     snapshot: Reference
 
 
-class DifferencePage(AnalysisPage):
+class DifferencePage(AnalysisPage[ResultRecord]):
     before_id: str
     after_id: str
     counts: dict[str, int]
@@ -350,12 +352,14 @@ class DiagnosisCoverage(Model):
     unverified_input_ports: int = Field(ge=0)
 
 
-class DiagnosisPage(AnalysisPage):
+DiagnosticRecord = Annotated[
+    Finding | Candidate | ProcessObservation | StockObservation, Field(discriminator="kind")
+]
+
+
+class DiagnosisPage(AnalysisPage[DiagnosticRecord]):
     limits_hit: list[str]
     coverage: DiagnosisCoverage | None = None  # Snapshot diagnostics include rule applicability.
-    records: list[
-        Annotated[Finding | Candidate | ProcessObservation | StockObservation, Field(discriminator="kind")]
-    ]
 
 
 class ObservationInfo(Model):
@@ -363,9 +367,6 @@ class ObservationInfo(Model):
     status: str
     samples: int
     missed: int
-
-
-T = TypeVar("T")
 
 
 class Outcome(Model, Generic[T]):

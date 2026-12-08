@@ -15,6 +15,7 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from .contracts import DomainError, SnapshotDoc
+from .graph_analysis import GraphIndex
 from .transport import strict_json
 
 MAX_SNAPSHOT = 8 * 1024 * 1024
@@ -60,6 +61,7 @@ class Entry:
     size: int
     expires: float
     kind: str
+    index: GraphIndex | None = None
 
 
 class History:
@@ -106,6 +108,7 @@ class History:
     def reference(self, key, source=None):
         doc, origin = self.get(key, "snapshot")
         stamp = datetime.fromisoformat(doc["captured_at"].replace("Z", "+00:00"))
+        assert stamp.tzinfo is not None  # SnapshotDoc validates the UTC offset.
         return {
             "snapshot_id": key,
             "schema_version": 1,
@@ -139,6 +142,8 @@ class History:
                 )
         else:
             start, token = 0, ""
+        if result is None:
+            raise DomainError("bad_request", "Provide a result or continuation cursor.", "history")
         records = result["records"]
         if cursor and not 0 <= start < len(records):
             raise DomainError("cursor_expired", "The page offset is outside this result.", "history")

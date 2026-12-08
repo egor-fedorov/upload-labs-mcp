@@ -38,7 +38,7 @@ def setup(work, opts):
     settings = data / "upload-labs-mcp.json"
     settings.write_text(json.dumps({"enabled": True, "port": port}))
     profile = data / "mod_user_profiles.json"
-    profiles = (
+    profiles: dict = (
         json.loads(profile.read_text())
         if profile.exists()
         else {"current_profile": "default", "profiles": {"default": {"mod_list": {}}}}
@@ -130,7 +130,7 @@ async def run(work, opts):
                 async def read(name, **args):
                     reply = await client.call_tool(name, args)
                     if reply.is_error:
-                        raise RuntimeError(f"{name}: {reply.content[0].text}")
+                        raise RuntimeError(f"{name}: {reply.content}")
                     return reply.structured_content.get("data", reply.structured_content)
 
                 async def pages(name, args):

@@ -36,8 +36,10 @@ def _mod_manifest(source: str, path: Path, raw: bytes) -> dict | None:
 
 def _installed_mods(install: Installation, issues: list[str]) -> list[dict]:
     found = []
-    directories = [("manual", install.directory / "mods", "*.zip"),
-                   ("workshop", install.steamapps / "workshop/content" / APP_ID, "*/*.zip")]
+    directories = [
+        ("manual", install.directory / "mods", "*.zip"),
+        ("workshop", install.steamapps / "workshop/content" / APP_ID, "*/*.zip"),
+    ]
     for source, folder, pattern in directories:
         for path in sorted(folder.glob(pattern)):
             try:
@@ -77,12 +79,20 @@ def _installed_mods(install: Installation, issues: list[str]) -> list[dict]:
 def _describe_install(install: Installation, issues: list[str]) -> dict:
     mods = _installed_mods(install, issues) if install.usable else []
     if len(mods) > 1:
-        issues.append(f"Multiple copies of Upload Labs MCP detected for {install.directory}. Select a single copy.")
+        issues.append(
+            f"Multiple copies of Upload Labs MCP detected for {install.directory}. Select a single copy."
+        )
     if any(mod["id"] == _MOD_IDS[1] for mod in mods):
         issues.append("Old Egorf namespace detected. Back up the old ZIP outside mods before upgrading.")
-    return {"library": str(install.steamapps.parent), "game_directory": str(install.directory),
-            "runtime": install.runtime, "build": install.build, "executable_found": install.usable,
-            "settings_file": str(install.settings) if install.settings else None, "mods": mods}
+    return {
+        "library": str(install.steamapps.parent),
+        "game_directory": str(install.directory),
+        "runtime": install.runtime,
+        "build": install.build,
+        "executable_found": install.usable,
+        "settings_file": str(install.settings) if install.settings else None,
+        "mods": mods,
+    }
 
 
 async def diagnose(settings: Path | None = None) -> dict:
@@ -94,14 +104,20 @@ async def diagnose(settings: Path | None = None) -> dict:
         return {**report, "stage": "settings", "code": conn.error.code, "action": str(conn.error)}
     if conn.enabled is False:
         return {**report, "stage": "settings", "code": "disabled", "action": _FIXES["disabled"]}
+    assert conn.port is not None  # The resolver sets a port on every successful result.
     try:
         # The same single loopback handshake used by get_status; no background scans.
         async with asyncio.timeout(4):
             status = await request_at(conn.port, "get_status")
     except (TimeoutError, BridgeError) as exc:
         code = "timeout" if isinstance(exc, TimeoutError) else getattr(exc, "code", "bridge_error")
-        return {**report, "stage": getattr(exc, "stage", "connect"), "code": code,
-                "detail": str(exc), "action": _FIXES.get(code, "Check the endpoint and matching mod, then retry.")}
+        return {
+            **report,
+            "stage": getattr(exc, "stage", "connect"),
+            "code": code,
+            "detail": str(exc),
+            "action": _FIXES.get(code, "Check the endpoint and matching mod, then retry."),
+        }
     report["game"] = status
     if not isinstance(status, dict) or status.get("status") not in {"ready", "loading"}:
         code = "protocol_mismatch"
@@ -111,17 +127,29 @@ async def diagnose(settings: Path | None = None) -> dict:
         code = "version_mismatch"
     else:
         code = status["status"]
-    return {**report, "stage": "bridge", "code": code,
-            "action": _FIXES.get(code, "The desktop is ready. Read it with your MCP client.")}
+    return {
+        **report,
+        "stage": "bridge",
+        "code": code,
+        "action": _FIXES.get(code, "The desktop is ready. Read it with your MCP client."),
+    }
 
 
 def _report(conn: Connection) -> dict:
     issues = list(conn.issues)
     installs = [_describe_install(install, issues) for install in conn.installs]
-    return {"server_version": version("upload-labs-mcp"), "sdk_version": version("mcp"),
-            "installations": installs, "settings_file": str(conn.settings) if conn.settings else None,
-            "settings_source": conn.settings_source, "enabled": conn.enabled, "host": "127.0.0.1",
-            "port": conn.port, "port_source": conn.port_source, "issues": issues}
+    return {
+        "server_version": version("upload-labs-mcp"),
+        "sdk_version": version("mcp"),
+        "installations": installs,
+        "settings_file": str(conn.settings) if conn.settings else None,
+        "settings_source": conn.settings_source,
+        "enabled": conn.enabled,
+        "host": "127.0.0.1",
+        "port": conn.port,
+        "port_source": conn.port_source,
+        "issues": issues,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:

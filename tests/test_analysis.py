@@ -11,15 +11,31 @@ def ref(node, port):
 
 
 def game_node(key):
-    return {"id": key, "name": f"Node {key}", "type": "process", "category": "field", "ports": [], "paused": False}
+    return {
+        "id": key,
+        "name": f"Node {key}",
+        "type": "process",
+        "category": "field",
+        "ports": [],
+        "paused": False,
+    }
 
 
 def port(node, key, direction, resource="chips"):
     for existing in node["ports"]:
         if existing["id"] == key:
             return existing
-    result = {"id": key, "name": key, "direction": direction, "resource": resource, "source": None,
-              "targets": [], "count": 0, "production": None, "required": None}
+    result = {
+        "id": key,
+        "name": key,
+        "direction": direction,
+        "resource": resource,
+        "source": None,
+        "targets": [],
+        "count": 0,
+        "production": None,
+        "required": None,
+    }
     node["ports"].append(result)
     return result
 
@@ -33,10 +49,22 @@ def make_graph(keys, edges=(), external=()):
         sender["targets"].append(b)
         receiver["source"] = a
         wires.append({"from": a, "to": b})
-    return {"schema_version": 1, "game_version": "3.0.16", "scope": {"categories": ["field"], "include_neighbors": True},
-            "session_id": "game", "desktop_id": "desktop", "snapshot_id": "baseline", "tick": 15,
-            "monotonic_ms": 1000, "captured_at": "2026-12-01T10:00:00Z", "phase": "post_tick",
-            "nodes": list(nodes.values()), "external_node_ids": list(external), "connections": wires, "groups": []}
+    return {
+        "schema_version": 1,
+        "game_version": "3.0.16",
+        "scope": {"categories": ["field"], "include_neighbors": True},
+        "session_id": "game",
+        "desktop_id": "desktop",
+        "snapshot_id": "baseline",
+        "tick": 15,
+        "monotonic_ms": 1000,
+        "captured_at": "2026-12-01T10:00:00Z",
+        "phase": "post_tick",
+        "nodes": list(nodes.values()),
+        "external_node_ids": list(external),
+        "connections": wires,
+        "groups": [],
+    }
 
 
 def records(data, kind):
@@ -49,9 +77,18 @@ def findings(snapshot, **kwargs):
 
 class GraphQueries(unittest.TestCase):
     def setUp(self):
-        self.graph = make_graph("ABCDEIJ", [("A", "o", "B", "i"), ("B", "o", "C", "i"),
-                                            ("B", "o", "D", "i"), ("C", "o", "B", "i2"),
-                                            ("E", "o", "E", "i"), ("I", "o", "A", "i")], external=["I"])
+        self.graph = make_graph(
+            "ABCDEIJ",
+            [
+                ("A", "o", "B", "i"),
+                ("B", "o", "C", "i"),
+                ("B", "o", "D", "i"),
+                ("C", "o", "B", "i2"),
+                ("E", "o", "E", "i"),
+                ("I", "o", "A", "i"),
+            ],
+            external=["I"],
+        )
         self.index = GraphIndex(self.graph)
 
     def query(self, mode, **kwargs):
@@ -65,7 +102,9 @@ class GraphQueries(unittest.TestCase):
         self.assertEqual({r["node_id"] for r in records(result, "cycle_member")}, {"B", "C", "E"})
         self.assertEqual(records(result, "fanout")[0]["observed_wires"], 2)
         self.assertEqual(records(result, "branch")[0]["node_id"], "B")
-        self.assertEqual(records(result, "isolated_in_selection"), [{"kind": "isolated_in_selection", "node_id": "J"}])
+        self.assertEqual(
+            records(result, "isolated_in_selection"), [{"kind": "isolated_in_selection", "node_id": "J"}]
+        )
         subset = self.query("topology", max_edges=1)
         self.assertFalse(subset["complete"])
         self.assertFalse(records(subset, "component_member"))
@@ -73,10 +112,17 @@ class GraphQueries(unittest.TestCase):
 
     def test_search_boundary_and_detail(self):
         summary = self.query("summary")
-        self.assertEqual((summary["selected_nodes"], summary["external_nodes"], summary["external_suppliers"]), (6, 1, 1))
+        self.assertEqual(
+            (summary["selected_nodes"], summary["external_nodes"], summary["external_suppliers"]), (6, 1, 1)
+        )
         self.assertEqual(records(self.query("boundary"), "boundary")[0]["direction"], "incoming")
-        self.assertEqual(records(self.query("search", text="nOdE b", category="field", node_type="process", resource="chips"),
-                                 "node")[0]["id"], "B")
+        self.assertEqual(
+            records(
+                self.query("search", text="nOdE b", category="field", node_type="process", resource="chips"),
+                "node",
+            )[0]["id"],
+            "B",
+        )
         hit = self.query("search", max_nodes=2)
         self.assertFalse(hit["complete"])
         self.assertEqual(len(hit["records"]), 2)
@@ -123,7 +169,9 @@ class GraphQueries(unittest.TestCase):
         same_resource = self.query("trace", node_id="A", direction="downstream", resource="chips")
         self.assertEqual([r["to"]["node_id"] for r in records(same_resource, "connection")], ["B"])
         self.assertIn("unverified_internal_route", same_resource["limits_hit"])
-        self.assertEqual(same_resource, self.query("trace", node_id="A", direction="downstream", resource="chips"))
+        self.assertEqual(
+            same_resource, self.query("trace", node_id="A", direction="downstream", resource="chips")
+        )
 
     def test_requests_and_scope_are_bounded(self):
         for args in ({"max_depth": 13}, {"max_nodes": 501}, {"max_edges": True}):
@@ -159,9 +207,20 @@ class SnapshotComparisons(unittest.TestCase):
         b["nodes"].append(game_node("C"))
         b["groups"][0] = {"id": "g", "name": "New", "members": ["C"]}
         diff = compare_data(a, b)
-        self.assertEqual(set(diff["counts"]), {"group_member_added", "group_member_removed", "group_renamed",
-                                               "node_added", "settings_changed", "state_changed",
-                                               "measurement_changed", "connection_removed", "finding_changed"})
+        self.assertEqual(
+            set(diff["counts"]),
+            {
+                "group_member_added",
+                "group_member_removed",
+                "group_renamed",
+                "node_added",
+                "settings_changed",
+                "state_changed",
+                "measurement_changed",
+                "connection_removed",
+                "finding_changed",
+            },
+        )
         self.assertEqual(records(diff, "measurement_changed")[0]["delta"], 3.5)
         self.assertEqual(compare_data(a, a)["records"], [])
 
@@ -199,8 +258,12 @@ class DiagnosticCases(unittest.TestCase):
         self.a, self.b = self.graph["nodes"]
         self.b["settings"] = {"processing": False}
         self.input = self.b["ports"][0]
-        self.input.update(role="process_input", count=4, required=6,
-                          metrics={k: {"state": "observed", "unit": "chips"} for k in ("count", "required")})
+        self.input.update(
+            role="process_input",
+            count=4,
+            required=6,
+            metrics={k: {"state": "observed", "unit": "chips"} for k in ("count", "required")},
+        )
 
     def test_confirmed_portion_and_paused_supplier(self):
         self.a["paused"] = True
@@ -228,11 +291,24 @@ class DiagnosticCases(unittest.TestCase):
     def test_numeric_applicability(self):
         self.b["settings"]["processing"] = True
         self.assertEqual(findings(self.graph)["process_input_shortfall"]["severity"], "info")
-        for replace in ({"role": None}, {"count": None}, {"required": 0}, {"count": 7},
-                        {"metrics": {"count": {"state": "observed", "unit": "other"},
-                                     "required": {"state": "observed", "unit": "chips"}}},
-                        {"metrics": {"count": {"state": "unsupported", "unit": "chips"},
-                                     "required": {"state": "observed", "unit": "chips"}}}):
+        for replace in (
+            {"role": None},
+            {"count": None},
+            {"required": 0},
+            {"count": 7},
+            {
+                "metrics": {
+                    "count": {"state": "observed", "unit": "other"},
+                    "required": {"state": "observed", "unit": "chips"},
+                }
+            },
+            {
+                "metrics": {
+                    "count": {"state": "unsupported", "unit": "chips"},
+                    "required": {"state": "observed", "unit": "chips"},
+                }
+            },
+        ):
             graph = copy.deepcopy(self.graph)
             graph["nodes"][1]["ports"][0].update(replace)
             self.assertNotIn("process_input_shortfall", findings(graph))
@@ -254,11 +330,27 @@ class DiagnosticCases(unittest.TestCase):
         partial = diagnose_data(self.graph)
         self.assertFalse(partial["complete"])
         self.assertEqual(partial["records"], [])
-        self.assertEqual(set(partial["limits_hit"]), {"missing_port_detail", "process_gate_not_testable",
-                                                      "supplier_state_unavailable", "unverified_input_mechanics"})
-        self.assertEqual(partial["coverage"], dict(selected_nodes=2, detailed_nodes=1, unverified_input_ports=1,
-                                                   verified_process_inputs=1, eligible_process_inputs=1,
-                                                   testable_process_inputs=0, unsupported_process_inputs=1))
+        self.assertEqual(
+            set(partial["limits_hit"]),
+            {
+                "missing_port_detail",
+                "process_gate_not_testable",
+                "supplier_state_unavailable",
+                "unverified_input_mechanics",
+            },
+        )
+        self.assertEqual(
+            partial["coverage"],
+            dict(
+                selected_nodes=2,
+                detailed_nodes=1,
+                unverified_input_ports=1,
+                verified_process_inputs=1,
+                eligible_process_inputs=1,
+                testable_process_inputs=0,
+                unsupported_process_inputs=1,
+            ),
+        )
         self.graph["external_node_ids"].append("A")
         self.b["paused"] = True
         applicable = diagnose_data(self.graph)
@@ -271,14 +363,20 @@ class DiagnosticCases(unittest.TestCase):
         for field, value in (("count", -1), ("required", -1), ("required", 0), ("count", None)):
             graph = copy.deepcopy(before)
             graph["nodes"][1]["ports"][0][field] = value
-            self.assertEqual(findings(graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable")
+            self.assertEqual(
+                findings(graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable"
+            )
         for m in self.input["metrics"].values():
             m["unit"] = "bytes"
-        changes = [(r["evidence"]["count"]["unit"], r["change"]) for r in
-                   records(diagnose_data(self.graph, before=before), "finding")]
+        changes = [
+            (r["evidence"]["count"]["unit"], r["change"])
+            for r in records(diagnose_data(self.graph, before=before), "finding")
+        ]
         self.assertCountEqual(changes, [("bytes", "newly_observed"), ("chips", "no_longer_observable")])
         self.input["count"] = 6
-        self.assertEqual(findings(self.graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable")
+        self.assertEqual(
+            findings(self.graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable"
+        )
 
     def test_resolved_finding_and_nominal_budget(self):
         before = copy.deepcopy(self.graph)
@@ -286,12 +384,24 @@ class DiagnosticCases(unittest.TestCase):
         resolved = findings(self.graph, before=before)["process_input_shortfall"]
         self.assertEqual(resolved["change"], "resolved")
         self.input["role"] = None
-        self.assertEqual(findings(self.graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable")
+        self.assertEqual(
+            findings(self.graph, before=before)["process_input_shortfall"]["change"], "no_longer_observable"
+        )
         self.input.update(role="process_input", count=4)
         for idx, node in enumerate((self.a, self.b), start=1):
-            node["upgrade"] = dict(action="upgrade_component", basis="processor_base_clock", level=idx,
-                                   next_level=idx+1, max_level=50, currency="cash", cost=100*idx,
-                                   affordable=True, current_base_speed=256*2**idx, next_base_speed=512*2**idx, unit="Hz")
+            node["upgrade"] = dict(
+                action="upgrade_component",
+                basis="processor_base_clock",
+                level=idx,
+                next_level=idx + 1,
+                max_level=50,
+                currency="cash",
+                cost=100 * idx,
+                affordable=True,
+                current_base_speed=256 * 2**idx,
+                next_base_speed=512 * 2**idx,
+                unit="Hz",
+            )
         self.a["upgrade"].update(kind="custom", node_id="B", goal="custom")
         both = records(diagnose_data(self.graph, budget={"cash": 200}), "candidate")
         self.assertEqual([item["node_id"] for item in both], ["B", "A"])

@@ -17,6 +17,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
+      - name: Check Python with the locked development tools
+        run: |
+          python -m pip install uv==0.12.5
+          uv sync --locked --python 3.11
+          uv run --locked ruff check .
+          uv run --locked ruff format --check .
+          uv run --locked ty check
       - name: Build a reproducible ZIP and wheel
         run: |
           python -m pip install setuptools==84.2.1
