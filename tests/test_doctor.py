@@ -115,6 +115,28 @@ class DiscoveryTests(unittest.TestCase):
         (game / "Upload Labs.exe").unlink()
         self.assertEqual(self.resolve().settings_source, "native")
 
+    @unittest.skipIf(os.name == "nt", "Linux Steam profile symlinks")
+    def test_redirected_home_and_steam_alias_use_sandbox_preferences(self):
+        for user_data in (".var/app/com.valvesoftware.Steam/data", "snap/steam/common/.local/share"):
+            with self.subTest(user_data=user_data), tempfile.TemporaryDirectory() as work:
+                root = Path(work).resolve()
+                physical = root / "var/home"
+                physical.mkdir(parents=True)
+                home = root / "home"
+                home.symlink_to(physical, target_is_directory=True)
+                sandbox = physical / "player" / user_data
+                install(sandbox / "Steam", windows=False)
+                expected = sandbox / "Upload Labs" / FILENAME
+                save(expected, port=51516)
+                host = home / "player/.local/share"
+                save(host / "Upload Labs" / FILENAME, port=51517)
+                (host / "Steam").symlink_to(sandbox / "Steam", target_is_directory=True)
+                for env in ({}, {"UPLOAD_LABS_MCP_STEAM_ROOT": str(host / "Steam")}):
+                    result = resolve_connection(env=env, home=home / "player")
+                    self.assertEqual(len(result.installs), 1)
+                    self.assertEqual(result.settings, expected)
+                    self.assertEqual(result.port, 51516)
+
     def test_empty_xdg_and_snap_library(self):
         self.env["XDG_DATA_HOME"] = ""
         host = self.home / ".local/share"

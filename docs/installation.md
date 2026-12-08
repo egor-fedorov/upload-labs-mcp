@@ -68,6 +68,8 @@ uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/release
 | Ubuntu Steam Snap | Experimental. Fixtures cover the Snap data directory, an additional Steam library, Proton discovery and duplicate installations. |
 | Steam Flatpak | Experimental. Discovery covers the application-specific Steam roots and Linux data directory on fixtures. Real Flatpak startup and external-library permissions remain unverified. |
 
+With Flatpak or Snap, `~/.local/share/Steam` may point into the sandbox while `/home` points to `/var/home`. In this layout, doctor reports the sandbox's settings file for the native Linux game. Linux fixtures cover both combinations of symlinks.
+
 Both Valve depots use app ID `3606890`. Installation metadata identifies the active depot, and the resolver checks for its executable. On the reference machine, the native data directory exists alongside the installed Windows build because it contains schematics and Steam Cloud metadata. A directory alone cannot identify the active runtime. See the [Godot data path rules](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html), [Proton prefix locations](https://github.com/ValveSoftware/Proton/wiki/Proton-FAQ#how-does-proton-manage-wine-prefixes) and [Steam Flatpak external-library guidance](https://github.com/flathub/com.valvesoftware.Steam/wiki#i-want-to-add-external-disk-for-steam-libraries).
 
 ## Select a profile

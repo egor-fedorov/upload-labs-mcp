@@ -8,7 +8,7 @@ First release candidate for Upload Labs 3.0.16 (build 26834449).
 
 - Run the pinned companion with `uvx upload-labs-mcp@0.1.0`. Preferences show the mod version and recent requests and can copy the doctor command and settings path. The companion CLI accepts `--version` and global or subcommand settings paths.
 - Narrow selections visit fewer group members. Manual graph queries, diagnoses and live comparisons accept `capture_budget`. Failed calls release their temporary handles. Continuing a page requires its cursor alone, plus `action="read"` for observations.
-- Steam Snap discovery supports additional libraries. Doctor explains the verified game version and adapter state.
+- Steam Snap discovery supports additional libraries. Flatpak and Snap discovery selects the matching settings when both the home directory and the Steam directory are symlinks. Doctor explains the verified game version and adapter state.
 - Subscribe through Steam Workshop and connect a Windows or Linux MCP client using the versioned companion wheel. Windows detects Steam libraries and the game settings in AppData, and coordinates archived snapshots across clients.
 
 - Enable the local, read-only MCP bridge in **Settings → Preferences → MCP Server**. It starts disabled and remembers the chosen port and enabled state across restarts.

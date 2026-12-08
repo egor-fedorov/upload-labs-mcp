@@ -213,8 +213,10 @@ def discover(env: Mapping[str, str], home: Path | None, issues: list[str]) -> li
     else:
         home = home or Path.home()
         data = Path(env.get("XDG_DATA_HOME") or home / ".local/share")
-        flatpak = home / ".var/app/com.valvesoftware.Steam"
-        snap_data = home / "snap/steam/common/.local/share"
+        # Match the resolved Steam root even when /home is an alias for /var/home.
+        sandbox_home = Path(os.path.realpath(home))
+        flatpak = sandbox_home / ".var/app/com.valvesoftware.Steam"
+        snap_data = sandbox_home / "snap/steam/common/.local/share"
         sandbox_roots = {
             flatpak / "data/Steam": flatpak / "data",
             flatpak / ".local/share/Steam": flatpak / ".local/share",
