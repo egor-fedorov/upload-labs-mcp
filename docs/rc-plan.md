@@ -2,6 +2,27 @@
 
 The first public release targets version 0.1.0 for both the mod and the Python package. Before tagging it, run the packaged tests and the real-game rehearsal on the exact pair intended for publication. Record its commit and SHA-256 values.
 
+## Verified 0.1.0 build
+
+On 2026-12-08 the artifacts built from `d003263` passed two independent builds with setuptools 84.2.1. Each of three clean environments installed the wheel and ran the suite from outside the checkout against the mod ZIP.
+
+| Python | MCP SDK | Packaged tests |
+| --- | --- | --- |
+| 3.11.16 | 2.0.0 | 57 passed |
+| 3.14.10 | 2.3.0 | 57 passed |
+| 3.15.2 | 2.3.0 | 57 passed |
+
+```text
+0e423bf8dcabd7a6e9a374d8d89c7707d3dbd03f44e966a4ac75c9ea45d7ba00  EgorFedorov-UploadLabsMCP.zip
+11761fe09f7e8c37e5815e297404c58e7a6f9545d7bf997e5543784457d3e5f2  upload_labs_mcp-0.1.0-py3-none-any.whl
+```
+
+With the game bridge disabled, stdio tests discovered all three packaged skills, fetched the exact bytes covered by the manifests, exercised the ordinary prompts and rejected unknown URIs. The Godot fixture verified a two-wire resource fork, repeated idle and shortage readings on a known recipe, and a removed connection after rewiring. The archive tests include duplicate names, Unicode search, prior JSON files, concurrent saves and incomplete listings.
+
+The same files ran under the real loader on copies of the reference Proton profile for Upload Labs 3.0.16 (Steam build 26834449). Ordinary startup, controlled changes on a separate copy, and a controlled run with the profile's enabled Workshop mods all succeeded. The hacking selection contained 12 nodes, 41 ports and seven resource IDs. The resource map matched all 18 physical connections by endpoint and direction, including 16 internal and two outgoing wires. After restarting the stdio process, a case-insensitive search found the named baseline. Its seven resource rows replayed identically. Both controlled runs reported the one removed connection when comparing the imported baseline with the live desktop.
+
+## Earlier verification
+
 The verification matrix below records an earlier internal build numbered 0.6.0. It ran on Upload Labs 3.0.16, build 26834449, on CachyOS with Steam/Proton, Godot 4.7.2 and the game's bundled Godot Mod Loader 7.0.1.
 
 ## Starting point and completed stages
