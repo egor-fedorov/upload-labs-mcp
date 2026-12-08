@@ -2,15 +2,15 @@
 
 [![Build and test on main](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
-Use an AI assistant to inspect your Upload Labs desktop, follow a resource through its suppliers and consumers, and explain what changed after a rebuild. The local MCP server reads the game over loopback. You control the listener and its port in Preferences.
+Factory Analyzer is the read-only Upload Labs mod maintained by this project. Ask your assistant where a resource goes, whether a node stayed idle, or which wire changed after a rebuild. You make the changes in the game. The mod reads your desktop over loopback and you control its listener in Preferences.
 
 On our test save, one capture of the hacking category returned **12 selected nodes, 41 ports and 18 directed connections** including its immediate neighbors. Subsequent queries reused that capture while the game continued running.
 
-[**Subscribe on Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [**Install the MCP companion**](#install-the-mcp-companion)
+[**Subscribe on Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [**Install the MCP companion**](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/README.md#install-the-mcp-companion)
 
-[![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
+[![The comparison identifies the missing wire from Build Infection to Spread Infection](https://raw.githubusercontent.com/egor-fedorov/upload-labs-mcp/v0.1.0/docs/media/compare-rebuild.gif)](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/README.md)
 
-[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [Candidate verification](docs/rc-plan.md) · [Changelog](CHANGELOG.md)
+[Installation and troubleshooting](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/installation.md) · [Analysis guide and API](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/analysis.md) · [Performance](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/performance.md) · [Candidate verification](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/rc-plan.md) · [Changelog](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/CHANGELOG.md)
 
 ## Analyze a subsystem
 
@@ -22,11 +22,11 @@ On our test save, one capture of the hacking category returned **12 selected nod
 | “Was this node idle during the last minute?” | Start a bounded observation and report the sampled processing state, pause state, stock movement and any gaps. |
 | “What processor upgrade can I afford?” | Read the next component price, currency and nominal clock gain for supported processors, optionally within a spending limit. |
 
-Start with `get_status()` and `list_groups()`. For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose`, or `compare_snapshots`. The [analysis guide](docs/analysis.md) includes complete call sequences and measurement definitions.
+Start with `get_status()` and `list_groups()`. For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose`, or `compare_snapshots`. The [analysis guide](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/analysis.md) includes complete call sequences and measurement definitions.
 
 ### Use a guided workflow
 
-The Python server includes three Agent Skills. A client with MCP Skills support can discover them while the game is closed. In a client with MCP prompts, choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. For a client that loads skills from disk, copy the matching directory with its `SKILL.md` into that client's skills directory. Connect the Upload Labs MCP server to run the tools used by the skill. [Browse the three skills](src/upload_labs_mcp/skills)
+The Python server includes three Agent Skills. A client with MCP Skills support can discover them while the game is closed. In a client with MCP prompts, choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. For a client that loads skills from disk, copy the matching directory with its `SKILL.md` into that client's skills directory. Connect the Upload Labs MCP server to run the tools used by the skill. [Browse the three skills](https://github.com/egor-fedorov/upload-labs-mcp/tree/v0.1.0/src/upload_labs_mcp/skills)
 
 ## Install the MCP companion
 
@@ -35,18 +35,20 @@ The Python server includes three Agent Skills. A client with MCP Skills support 
 3. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the same computer as the game. With the game running, check your connection from PowerShell or a Linux terminal. Look for `ready`.
 
    ```sh
-   uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl upload-labs-mcp doctor
+   uvx upload-labs-mcp@0.1.0 doctor
    ```
 
-4. Register the server in your stdio MCP client. Use `uvx` as the command and the arguments from step 3 through `upload-labs-mcp`. Omit the final `doctor` argument. For Codex, run the following command and start a new session.
+4. Register the server in your stdio MCP client. Use `uvx` as the command and `upload-labs-mcp@0.1.0` as its sole argument. See the [client configuration examples](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/installation.md#mcp-client-configuration) for Claude Desktop, Claude Code, Cursor and VS Code. For Codex, run the following command and start a new session.
 
    ```sh
-   codex mcp add upload_labs -- uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl upload-labs-mcp
+   codex mcp add upload_labs -- uvx upload-labs-mcp@0.1.0
    ```
 
 5. Ask **“How many hacking nodes are on my desktop?”** The assistant can call `get_status()` and `list_groups()`. Try saving a baseline, changing a wire yourself and asking what changed.
 
-Upload Labs **3.0.16** (build 26834449) is the game version tested under Steam/Proton. Windows CI exercises the installed companion against a Godot test scene. See the [installation matrix and troubleshooting guide](docs/installation.md) for other configurations.
+The [GitHub wheel](https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl) is an alternate install from the same release. The Preferences panel shows the mod version and recent bridge activity. Its copy buttons provide the diagnostic command and settings path.
+
+Upload Labs **3.0.16** (build 26834449) is the game version tested under Steam/Proton. Windows CI exercises the installed companion against a Godot test scene. See the [installation matrix and troubleshooting guide](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/installation.md) for other configurations.
 
 ## Reading the desktop
 
@@ -104,17 +106,17 @@ Pass only the cursor to continue. Retrying the most recently used cursor returns
 
 ## Connecting to the game
 
-The MCP client starts the Python server over stdio. The game accepts connections only on `127.0.0.1`. Turning off **Enable MCP Server** closes the game listener and its active connections immediately. The tools remain available in Codex, and `get_status` returns `offline`.
+The MCP client starts the Python server over stdio. The game accepts connections only on `127.0.0.1`. Turning off **Enable MCP Server** closes the game listener and its active connections immediately. The tools remain available in the MCP client, and `get_status` returns `offline`.
 
 In **Settings → Preferences → MCP Server**, enter a port from `1` to `65535` and press **Enter** or **Apply**. You can set the port while the server is off. If a new port is busy, the game displays an error and continues listening on the current port. The game remembers both settings across restarts.
 
-The mod stores its settings in `user://upload-labs-mcp.json`. On Linux, the Python server finds the game's Proton prefix through the Steam libraries for app `3606890` and reads the saved settings on each tool call. You can change the port with Codex open. If you launch the game with a separate Proton prefix, pass that same `STEAM_COMPAT_DATA_PATH` to the Python process.
+The mod stores its settings in `user://upload-labs-mcp.json`. On Windows the companion reads the game’s preferences in `%APPDATA%\Upload Labs`. Under Proton it discovers the prefix from the Steam libraries for app `3606890`. It reads preferences on each call, so clients can stay open when the port changes. If you launch the game with a separate Proton prefix, pass that same `STEAM_COMPAT_DATA_PATH` to the Python process.
 
 Before settings are saved, the initial port is `37689` or the value of `UPLOAD_LABS_MCP_PORT` in the game's environment. The Python server also supports this variable when connecting to an older mod without a settings file. Saved game settings take precedence.
 
 ## Development
 
-For issue forms, pull requests and instructions for adding a skill, see the [contribution guide](CONTRIBUTING.md).
+For issue forms, pull requests and instructions for adding a skill, see the [contribution guide](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/CONTRIBUTING.md).
 
 Python 3.11 is the minimum supported version. CI tests the packaged server on Python 3.11, 3.14 and 3.15. To develop on Python 3.15, select it with `uv sync --locked --python 3.15`. Ruff and ty target 3.11 so changes stay compatible with the minimum version.
 
@@ -146,8 +148,8 @@ The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a s
 
 ## Release workflow
 
-The [candidate checklist](docs/rc-plan.md) records the package, fixture and licensed-game checks. Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
+The [candidate checklist](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/rc-plan.md) records the package, fixture and licensed-game checks. Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
 
-Group related changes into a release when they give players a reason to update. Keep the version in `pyproject.toml`, `uv.lock` and the mod manifest in sync, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it. Follow the [Workshop and GitHub release checklist](docs/launch.md).
+Group related changes into a release when they give players a reason to update. Keep the version in `pyproject.toml`, `uv.lock` and the mod manifest in sync, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it. Follow the [Workshop and GitHub release checklist](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/launch.md).
 
-Released under the [MIT License](LICENSE).
+Released under the [MIT License](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/LICENSE).

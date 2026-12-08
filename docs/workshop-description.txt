@@ -1,11 +1,11 @@
 Trace a resource, investigate an idle node, or see what changed after you rewired your factory.
 
-Upload Labs MCP lets a local MCP-compatible assistant inspect the desktop you're playing. Ask where a resource enters your hacking group, which machines it feeds, or what changed since a saved baseline. The mod reads game state. You make the changes in the game.
+Factory Analyzer is the read-only Workshop mod maintained by the egor-fedorov/upload-labs-mcp project. A local MCP-compatible assistant can inspect the desktop you're playing. Ask where a resource enters your hacking group, which machines it feeds, or what changed since a saved baseline. The mod reads game state. You make the changes in the game.
 
 [b]Try it[/b]
 1. Subscribe, restart Upload Labs and load a desktop.
 2. Open Settings → Preferences → MCP Server and turn on Enable MCP Server.
-3. [url=https://github.com/egor-fedorov/upload-labs-mcp#install-the-mcp-companion]Install the matching 0.1.0 Python companion[/url] on the same computer. Run its doctor command and connect your MCP client.
+3. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/README.md#install-the-mcp-companion]Install the matching 0.1.0 Python companion[/url] on the same computer. Use Copy doctor command in Preferences, run it in a terminal, then connect your MCP client.
 4. Ask “How many hacking nodes do I have?” Then ask it to save a baseline, rewire a connection yourself and ask “What changed?”
 
 [b]A real comparison[/b]

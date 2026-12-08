@@ -18,4 +18,4 @@ gamescope --backend headless -w 1280 -h 720 -W 1280 -H 720 -- \
     --demo dist/demo-capture
 ```
 
-The harness copies the profile, saves a named baseline, frames an internal hacking connection and invokes the game's disconnect signal through a temporary QA mod. The shipping mod only observes the change. The two PNGs and `change.json` are written to the demo directory. Another save can yield a different connection and different game-assigned IDs.
+On the copied save, the harness moves the two connected hacking nodes into open space and waits for the reward notification to clear. It then saves the baseline, captures the first frame and invokes the game's disconnect signal through a temporary QA mod. The same camera position captures the second frame. The shipping mod only observes the change. The two PNGs and `change.json` are written to the demo directory. Another save can yield a different connection and different game-assigned IDs.

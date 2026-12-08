@@ -13,7 +13,7 @@ export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc-0.1.0/EgorFedorov-UploadLabsMCP.zi
 /tmp/upload-labs-benchmark/bin/python tests/benchmark_pages.py
 ```
 
-`--quick` runs four representative shape/size pairs in CI. `--full` runs all sixteen. Each row is a JSON object so repeated runs can be compared on the same host. The fixture creates a linear chain, a ring with two outgoing connections per node, a hub serving every other node, and the same ring inside two overlapping frame selections. The fixture uses the packaged bridge with a synthetic simulation timer. Release smoke tests exercise the real game and loader separately.
+`--quick` runs four representative shape/size pairs in CI. `--full` runs all sixteen. Both also exercise a category selection on 1,000 windows with 20 and 80 group frames. Use `--frames` on its own to compare the latter cases against an older ZIP that may refuse an extended capture. Each row is a JSON object so repeated runs can be compared on the same host. The fixture creates a linear chain, a ring with two outgoing connections per node, a hub serving every other node, and the same ring inside overlapping frame selections. The fixture uses the packaged bridge with a synthetic simulation timer. Release smoke tests exercise the real game and loader separately.
 
 ## What is timed
 
@@ -26,7 +26,22 @@ export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc-0.1.0/EgorFedorov-UploadLabsMCP.zi
 
 The legacy page benchmark records p95 first-page and continuation work for one and two readers and checks the byte limit across its older, live graph interface. [Analytical capture probe](../tests/benchmark_analytics.py) · [Legacy page probe](../tests/benchmark_pages.py)
 
-## Reference run
+## 0.1.0 category selection with many groups
+
+The audit ZIP (`0e423bf8dcab`) and revised ZIP (`4419ea56ca27`) ran on the same CachyOS host with headless Godot 4.7.2. The benchmark selected 12 hacking nodes on a 1,000-window ring with four external neighbors and 27 incident links. For each successful capture it checked the nodes and wires against the live graph and the group memberships against the stock frames. Times below measure active game-thread capture callbacks, including callbacks that returned a refusal. Each cell covers 20 requests.
+
+| Frames | Budget | Before, successful | Before p50 / p95 (ms) | After, successful | After p50 / p95 (ms) |
+|---:|---|---:|---:|---:|---:|
+| 20 | Normal | 0/20 | 5.45 / 6.89 | 3/20 | 4.14 / 4.21 |
+| 20 | Extended | 20/20 | 21.26 / 24.79 | 20/20 | 10.57 / 10.76 |
+| 80 | Normal | 0/20 | 5.66 / 7.01 | 0/20 | 4.18 / 4.22 |
+| 80 | Extended | 0/20 | 32.62 / 43.24 | 20/20 | 11.41 / 14.60 |
+
+A separate instrumented run counted calls to `Rect2.encloses`. With 20 frames the audit implementation performed 20,000 tests and the revised algorithm performed 240. With 80 frames the audit implementation performed 59,000 tests before hitting its work-unit limit. The revised implementation completed the same selection in 960 tests. The timing runs used the uninstrumented ZIPs. Use one explicit extended capture and reuse its snapshot ID if normal capture reports `capture_budget_exceeded`. Background sampling always uses the normal budget.
+
+The same ZIPs ran against a copy of a real Upload Labs 3.0.16 Proton save. The selected hacking subsystem contained 12 nodes, 41 observed ports and 18 incident connections. Each budget completed 20 of 20 requests on both builds. Normal collection p50 / p95 changed from 3.346 / 3.405 ms to 2.849 / 3.111 ms. Extended collection changed from 3.357 / 3.449 ms to 2.856 / 3.058 ms. These timings use the successful capture's game-thread `capture_us`. They exclude alignment to the next tick, encoding and transport. To repeat on a test save, add `--measure-hacking` to the [real-game smoke command](../scripts/real_game_smoke.py).
+
+## Historical full-matrix reference run
 
 The full matrix ran on CachyOS x86-64, Intel Core i5-12400F, headless Godot 4.7.2, Python 3.14 and MCP SDK 2.3.0. The internal development build used for these measurements was numbered 0.6.0 and had SHA-256 prefixes `531606d478b5` (ZIP) and `a747c7a792c2` (wheel). Raw and MCP captures are independent single samples per cell. Repeated timing is identified in the tables.
 

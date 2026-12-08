@@ -8,7 +8,7 @@
   "change": {
     "kind": "connection_removed",
     "from": {
-      "node_id": "454041805240",
+      "node_id": "454511567289",
       "port_id": "1514c27335f5",
       "node": "build_infection",
       "name": "Build Infection",
@@ -16,7 +16,7 @@
       "resource": "infection_damage"
     },
     "to": {
-      "node_id": "641124547005",
+      "node_id": "641594309054",
       "port_id": "5d629954b9ee",
       "node": "spread_infection",
       "name": "Spread Infection",
