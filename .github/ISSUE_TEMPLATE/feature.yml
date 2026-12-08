@@ -1,0 +1,18 @@
+name: Feature request
+description: Suggest an improvement to a player or contributor workflow.
+labels: ["enhancement", "needs triage"]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Describe the question you want answered or the step that is difficult today.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+      description: Give one example of a useful result and how a player could verify it.
+    validations:
+      required: true

@@ -1,0 +1,24 @@
+name: Skill proposal
+description: Propose a repeatable analysis workflow for an assistant.
+labels: ["enhancement", "skills", "needs triage"]
+body:
+  - type: input
+    id: question
+    attributes:
+      label: Example player question
+    validations:
+      required: true
+  - type: textarea
+    id: scenario
+    attributes:
+      label: Desktop or archive scenario
+      description: Describe the nodes, connections or observations needed to answer the question.
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Expected answer and evidence
+      description: Explain which tool results support the answer and how to check it in game.
+    validations:
+      required: true

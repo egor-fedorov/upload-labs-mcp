@@ -1,0 +1,31 @@
+name: Bug report
+description: Report a reproducible problem with the mod, MCP server or a skill.
+labels: ["bug", "needs triage"]
+body:
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Include the tool call or skill and the smallest desktop layout that exhibits the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and observed behavior
+      description: Include the error code or the relevant portion of the result.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Game and component versions
+      placeholder: Upload Labs build, mod ZIP, Python package, MCP client, OS and Proton version if applicable
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Connection diagnostics
+      description: For connection issues, copy the stage, code and version fields from upload-labs-mcp doctor --json. Omit personal paths and save data.
+      render: text

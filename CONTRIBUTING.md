@@ -1,0 +1,31 @@
+# Contributing to Upload Labs MCP
+
+Use the bug, feature or skill form to describe a problem in terms a player can reproduce. For connection issues, include the component versions and the stage and code from `upload-labs-mcp doctor --json`. A small synthetic layout usually suffices to reproduce a graph problem. [Open an issue](https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose)
+
+## Develop and test
+
+From the checkout, install Python 3.11 or newer, uv and Godot 4.7.2 (available as `godot` on PATH). Run the checks used by CI.
+
+```bash
+uv sync --locked
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked ty check
+uv run --locked python -m unittest discover -s tests -v
+```
+
+For dependency changes, update `pyproject.toml`, run `uv lock` and include the lockfile in the PR. The integration suite launches headless Godot on a disposable desktop and the Python server over stdio. Each test uses its own settings and archive directory.
+
+For an analytical change, include a small example with a known answer. A resource crossing the group boundary should identify the two physical ports. A compact snapshot can leave the resource unknown. New claims about game mechanics need a reproducible observation in the supported build. Game adapter and packaging changes also need a check against the built ZIP and wheel. [Analysis contract](docs/analysis.md) · [Game adapter](docs/game-adapter.md) · [Candidate verification](docs/rc-plan.md)
+
+## Contribute a skill
+
+Choose a player question that requires several tool calls or a non-obvious interpretation. Add an English `SKILL.md` under `src/upload_labs_mcp/skills/<name>/`. Use a lowercase, hyphenated name matching the directory and a frontmatter description that explains when to use it. Describe how to select the scope, obtain evidence, and handle an incomplete result. Keep node and archive IDs in examples as inputs the assistant obtains at runtime.
+
+Exercise the workflow against a small desktop or archived snapshot. Include the player's question, the expected answer and the evidence in the PR. Verify that the installed wheel lists the skill and serves the expected file bytes. [Bundled skills](src/upload_labs_mcp/skills)
+
+## Submit a change
+
+Open a pull request against `main` with an English Conventional Commit subject, such as `feat(analysis): summarize resource connections`. Describe the player-visible outcome and report which checks you ran. Add player-visible changes to `Unreleased` in the changelog. Maintainers group changes into releases and verify the packaged pair before tagging.
+
+Issue forms set `bug` or `enhancement` and `needs triage`. During review, use `skills` for agent workflows, `compatibility` for version or runtime problems, and `documentation` for guide changes. Reserve `good first issue` for tasks with a clear starting point and a verifiable result.
