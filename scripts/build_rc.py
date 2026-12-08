@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -17,6 +18,22 @@ from zipfile import ZipFile
 from build_mod import MOD, ROOT, add_member, build
 
 BACKEND = "84.2.1"
+RELEASE_REF = re.compile(
+    r"https://(?:github\.com/egor-fedorov/upload-labs-mcp/(?:blob|tree|releases/(?:tag|download))/"
+    r"|raw\.githubusercontent\.com/egor-fedorov/upload-labs-mcp/(?:refs/tags/)?)"
+    r"([^/\s?#)\]]+)"
+)
+COMPANION_PIN = re.compile(r"\b(?:upload-labs-mcp@|upload_labs_mcp-)([0-9][\w.]*)")
+
+
+def check_release_links(root: Path, version: str) -> None:
+    for path in ("README.md", "docs/workshop-description.txt"):
+        lines = (root / path).read_text(encoding="utf-8").splitlines()
+        for number, line in enumerate(lines, start=1):
+            for pattern, expected in ((RELEASE_REF, f"v{version}"), (COMPANION_PIN, version)):
+                for actual in pattern.findall(line):
+                    if actual != expected:
+                        raise ValueError(f"{path}:{number}: expected {expected}, found {actual}")
 
 
 def build_pair(stage: Path, expected: str) -> dict[str, str]:
@@ -66,6 +83,7 @@ def main() -> None:
     if version("setuptools") != BACKEND:
         parser.exit(1, f"Use the RC build environment with setuptools=={BACKEND}.\n")
     expected = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
+    check_release_links(ROOT, expected)
     if json.loads((ROOT / MOD / "manifest.json").read_text())["version_number"] != expected:
         raise ValueError("Set the mod manifest and Python package to the same version")
     with tempfile.TemporaryDirectory() as work:

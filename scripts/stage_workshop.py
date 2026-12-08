@@ -10,6 +10,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from build_mod import MOD, ROOT
+from check_pypi_wheel import check_checksum, reviewed_artifacts
 
 ITEM_ID = "3852842754"
 
@@ -18,9 +19,14 @@ def stage(pair: Path, destination: Path, public: bool = False) -> Path:
     version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
     mod = pair / (MOD.name + ".zip")
     wheel = pair / f"upload_labs_mcp-{version}-py3-none-any.whl"
-    sums = "".join(f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n" for path in (mod, wheel))
+    digests = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (mod, wheel)}
+    sums = "".join(f"{digest}  {name}\n" for name, digest in digests.items())
     if sums != (pair / "SHA256SUMS").read_text():
         raise ValueError("The package hashes differ from the release checksum file.")
+    if public:
+        reviewed = reviewed_artifacts(ROOT / "docs/rc-plan.md")
+        for name, digest in digests.items():
+            check_checksum(reviewed, name, digest, "Reviewed release artifacts")
     with ZipFile(mod) as archive:
         manifest = json.loads(archive.read(f"{MOD.as_posix()}/manifest.json"))
     with ZipFile(wheel) as archive:

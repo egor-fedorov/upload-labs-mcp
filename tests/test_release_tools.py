@@ -1,0 +1,80 @@
+import hashlib
+import json
+import runpy
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from zipfile import ZipFile
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+    check_links = runpy.run_path(str(SCRIPTS / "build_rc.py"))["check_release_links"]
+    stage_workshop = runpy.run_path(str(SCRIPTS / "stage_workshop.py"))["stage"]
+
+
+class ReleaseToolsTests(unittest.TestCase):
+    def test_release_links_and_install_pins_use_package_version(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (root / "docs").mkdir()
+        readme = root / "README.md"
+        workshop = root / "docs/workshop-description.txt"
+        repo = "https://github.com/egor-fedorov/upload-labs-mcp"
+        raw = "https://raw.githubusercontent.com/egor-fedorov/upload-labs-mcp"
+        for doc in (readme, workshop):
+            doc.write_text(f"[issue]({repo}/issues)\nUpload Labs 3.0.16", encoding="utf-8")
+        for doc in (readme, workshop):
+            for ref in (
+                f"[guide]({repo}/blob/v0.1.0/README.md#install)",
+                f"[skills]({repo}/tree/v0.1.0/src)",
+                f"[url={repo}/releases/tag/v0.1.0]Download[/url]",
+                f"{raw}/v0.1.0/docs/media/compare-rebuild.gif",
+                f"{repo}/releases/download/v0.1.0/archive.zip",
+                f"{repo}/releases/download/v0.2.0/upload_labs_mcp-0.1.0-py3-none-any.whl",
+                "uvx upload-labs-mcp@0.1.0 doctor",
+            ):
+                with self.subTest(document=doc.name, ref=ref):
+                    doc.write_text(ref, encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, rf"{doc.name}:1: expected"):
+                        check_links(root, "0.2.0")
+                    doc.write_text(ref.replace("0.1.0", "0.2.0"), encoding="utf-8")
+                    check_links(root, "0.2.0")
+
+    def test_public_staging_requires_both_reviewed_digests(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        pair = root / "pair"
+        pair.mkdir()
+        mod = pair / "EgorFedorov-UploadLabsMCP.zip"
+        wheel = pair / "upload_labs_mcp-0.1.0-py3-none-any.whl"
+        with ZipFile(mod, "w") as archive:
+            archive.writestr(
+                "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json",
+                json.dumps({"version_number": "0.1.0"}),
+            )
+        with ZipFile(wheel, "w") as archive:
+            archive.writestr("upload_labs_mcp-0.1.0.dist-info/METADATA", "Version: 0.1.0\n")
+        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (mod, wheel)}
+        sums = "".join(f"{digest}  {name}\n" for name, digest in hashes.items())
+        (pair / "SHA256SUMS").write_text(sums, encoding="utf-8")
+        (root / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+        media = root / "docs/media"
+        media.mkdir(parents=True)
+        (media / "workshop-cover.jpg").write_bytes(b"preview")
+        (root / "docs/workshop-description.txt").write_text("Gallery", encoding="utf-8")
+        audit = root / "docs/rc-plan.md"
+        destination = root / "workshop"
+        with patch.dict(stage_workshop.__globals__, ROOT=root):
+            for name, digest in hashes.items():
+                with self.subTest(stale=name):
+                    wrong = sums.replace(digest, "0" * 64)
+                    audit.write_text(f"## Release artifacts\n{wrong}\n## Earlier\n{sums}", encoding="utf-8")
+                    with self.assertRaisesRegex(ValueError, "Reviewed release artifacts"):
+                        stage_workshop(pair, destination, public=True)
+                    self.assertFalse(destination.exists())
+            config = stage_workshop(pair, destination)
+            self.assertIn('"visibility" "2"', config.read_text(encoding="utf-8"))
+            audit.write_text(f"## Release artifacts\n{sums}", encoding="utf-8")
+            stage_workshop(pair, destination, public=True)
+            self.assertIn('"visibility" "0"', config.read_text(encoding="utf-8"))
+            self.assertEqual((destination / "content" / mod.name).read_bytes(), mod.read_bytes())

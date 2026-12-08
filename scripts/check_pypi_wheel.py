@@ -21,17 +21,20 @@ def check_checksum(text: str, name: str, digest: str, source: str) -> None:
         raise ValueError(f"{source} must contain exactly one matching SHA-256 checksum for {name}.")
 
 
+def reviewed_artifacts(audit: Path) -> str:
+    _, heading, remaining = audit.read_text(encoding="utf-8").partition("## Release artifacts\n")
+    if not heading:
+        raise ValueError("The audit document is missing the Release artifacts section.")
+    return remaining.partition("\n## ")[0]
+
+
 def check_release(pair: Path, tag: str, audit: Path) -> tuple[str, str]:
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag):
         raise ValueError("Select a stable vX.Y.Z tag.")
     name = f"upload_labs_mcp-{tag[1:]}-py3-none-any.whl"
     digest = hashlib.sha256((pair / name).read_bytes()).hexdigest()
     check_checksum((pair / "SHA256SUMS").read_text(encoding="utf-8"), name, digest, "Release SHA256SUMS")
-    _, heading, remaining = audit.read_text(encoding="utf-8").partition("## Release artifacts\n")
-    if not heading:
-        raise ValueError("The audit document is missing the Release artifacts section.")
-    section = remaining.partition("\n## ")[0]
-    check_checksum(section, name, digest, "Reviewed release artifacts")
+    check_checksum(reviewed_artifacts(audit), name, digest, "Reviewed release artifacts")
     return name, digest
 
 

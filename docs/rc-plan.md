@@ -4,14 +4,14 @@ The first public release targets version 0.1.0 for both the mod and the Python p
 
 ## Release artifacts
 
-The post-audit 0.1.0 candidate was built twice from package inputs at `8bae31f`, including the correction for doctor output on Windows code pages. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
+The 0.1.0 candidate was built twice from package inputs at `c5d92b8`, including the corrections for doctor output on Windows code pages and Steam discovery through a symlinked Linux home. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
 
 ```text
 4419ea56ca2732171c6150e21b183acf00c9550cb06520dbd0696e66b1e34ce7  EgorFedorov-UploadLabsMCP.zip
-6d454b528e1b6b61e702951aa6c682c1a65ccc17180867fab5f95d052e3bd7ae  upload_labs_mcp-0.1.0-py3-none-any.whl
+65035af5a4b40ec55bef2ced47cef87a828ecb7c26229e05ea124680ebcd0259  upload_labs_mcp-0.1.0-py3-none-any.whl
 ```
 
-The installed wheel and ZIP passed 72 tests from outside the checkout on Linux with Python 3.14. Both documented JSON client entries launched the pinned companion from a local wheel directory and listed its eleven tools over stdio. Ruff, ty (including Windows), the lockfile check and Twine's strict metadata check passed. The [candidate branch workflow](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml?query=branch%3Arelease%2F0.1.0) repeats the packaged tests on three Linux Python versions and Windows.
+The installed wheel and ZIP passed 75 tests from outside the checkout on Linux with Python 3.14. The new cases exercise Flatpak and Snap behind a symlinked home, stale release references, and a mismatched ZIP or wheel during public Workshop staging. Both documented JSON client entries launched the pinned companion from a local wheel directory and listed its eleven tools over stdio. Ruff, ty (including Windows), the lockfile check and Twine's strict metadata check passed. The [candidate branch workflow](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml?query=branch%3Arelease%2F0.1.0) repeats the packaged tests on three Linux Python versions and Windows.
 
 On two separate copies of the reference Proton profile, Upload Labs 3.0.16 returned `ready` and captured 12 hacking nodes, 41 ports and 18 directed connections. The controlled run loaded the existing Workshop mods, verified the settings path shown in Preferences, and reopened the saved baseline in a fresh companion process. All seven resource rows replayed, and the comparison identified exactly one removed wire. A separate timing run of the same mod ZIP captured that group 20 times within the normal budget, with p95 game-thread collection of 3.11 ms. [Measurement setup and limits](performance.md)
 
