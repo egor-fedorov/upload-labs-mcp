@@ -4,14 +4,18 @@ The first public release targets version 0.1.0 for both the mod and the Python p
 
 ## Release artifacts
 
-The pair submitted for the 0.1.0 release audit has the following SHA-256 values. The workflow tests the same files on Linux and Windows. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
+The post-audit 0.1.0 candidate was built twice from package inputs at `4c9c1d9`. Both builds produced the following SHA-256 values. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
 
 ```text
-0e423bf8dcabd7a6e9a374d8d89c7707d3dbd03f44e966a4ac75c9ea45d7ba00  EgorFedorov-UploadLabsMCP.zip
-d071a7e041975639688aafe881b835b88670a22ed3b44dbbbd00f69b54cbe3c3  upload_labs_mcp-0.1.0-py3-none-any.whl
+4419ea56ca2732171c6150e21b183acf00c9550cb06520dbd0696e66b1e34ce7  EgorFedorov-UploadLabsMCP.zip
+96f329fc50da55b26412ef8124c546df56f5d8e065823ce3d3eeda4e5a2b3023  upload_labs_mcp-0.1.0-py3-none-any.whl
 ```
 
-A clean Linux environment running Python 3.14 passed all 60 packaged tests. A controlled rehearsal in Upload Labs 3.0.16 with the existing Workshop mods enabled returned `ready` from the installed companion’s doctor. It captured 12 hacking nodes, 41 ports and 18 directed connections. A restarted companion reopened the saved baseline, reproduced all seven resource rows and detected the single removed connection. The harness explicitly requests the extended budget for its manual group capture.
+The installed wheel and ZIP passed 72 tests from outside the checkout on Linux with Python 3.14. Both documented JSON client entries launched the pinned companion from a local wheel directory and listed its eleven tools over stdio. Ruff, ty (including Windows), the lockfile check and Twine's strict metadata check passed. The [candidate branch workflow](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml?query=branch%3Arelease%2F0.1.0) repeats the packaged tests on three Linux Python versions and Windows.
+
+On two separate copies of the reference Proton profile, Upload Labs 3.0.16 returned `ready` and captured 12 hacking nodes, 41 ports and 18 directed connections. The controlled run loaded the existing Workshop mods, verified the settings path shown in Preferences, and reopened the saved baseline in a fresh companion process. All seven resource rows replayed, and the comparison identified exactly one removed wire. A separate timing run of the same mod ZIP captured that group 20 times within the normal budget, with p95 game-thread collection of 3.11 ms. [Measurement setup and limits](performance.md)
+
+The private Workshop item accepted the candidate mod ZIP and updated cover. The QOL tag and the two gallery slots were checked from the owner's client. The launch checklist reserves the public subscription test and the live PyPI OIDC exchange for release day. The Windows matrix exercises the packaged Godot fixture. A Windows Steam game session remains unverified.
 
 ## Earlier 0.1.0 candidate
 
