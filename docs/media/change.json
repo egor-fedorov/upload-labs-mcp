@@ -1,0 +1,28 @@
+{
+  "game_version": "3.0.16",
+  "baseline": "Before rebuild",
+  "scope": "hacking",
+  "nodes": 12,
+  "ports": 41,
+  "connections_before": 18,
+  "change": {
+    "kind": "connection_removed",
+    "from": {
+      "node_id": "454041805240",
+      "port_id": "1514c27335f5",
+      "node": "build_infection",
+      "name": "Build Infection",
+      "port": "Damage",
+      "resource": "infection_damage"
+    },
+    "to": {
+      "node_id": "641124547005",
+      "port_id": "5d629954b9ee",
+      "node": "spread_infection",
+      "name": "Spread Infection",
+      "port": "DamageIn",
+      "resource": "infection_damage"
+    },
+    "occurrences": 1
+  }
+}

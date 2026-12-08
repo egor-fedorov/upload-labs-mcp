@@ -6,6 +6,10 @@ Use an AI assistant to inspect your Upload Labs desktop, follow a resource throu
 
 On our test save, one capture of the hacking category returned **12 selected nodes, 41 ports and 18 directed connections** including its immediate neighbors. Subsequent queries reused that capture while the game continued running.
 
+[**Subscribe on Steam Workshop**](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [**Install the MCP companion**](#install-the-mcp-companion)
+
+[![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
+
 [Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [Candidate verification](docs/rc-plan.md) · [Changelog](CHANGELOG.md)
 
 ## Analyze a subsystem
@@ -24,35 +28,25 @@ Start with `get_status()` and `list_groups()`. For a retained baseline call `sna
 
 The Python server includes three Agent Skills. A client with MCP Skills support can discover them while the game is closed. In a client with MCP prompts, choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. For a client that loads skills from disk, copy the matching directory with its `SKILL.md` into that client's skills directory. Connect the Upload Labs MCP server to run the tools used by the skill. [Browse the three skills](src/upload_labs_mcp/skills)
 
-## Installation
+## Install the MCP companion
 
-The first public release in development is 0.1.0. See the [candidate build instructions](docs/installation.md#candidate-build) for the matching ZIP and wheel. The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
+1. [Subscribe to the game mod](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754), restart Upload Labs and load your desktop. For manual installation, place the ZIP from [v0.1.0](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0) in the game's `mods` directory. Install one copy of the mod.
+2. In **Settings → Preferences → MCP Server**, turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation.
+3. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) on the same computer as the game. With the game running, check your connection from PowerShell or a Linux terminal. Look for `ready`.
 
-1. Download the mod ZIP and Python wheel from the same GitHub release, or build the mod ZIP from source.
-
-   ```bash
-   python3 scripts/build_mod.py
+   ```sh
+   uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl upload-labs-mcp doctor
    ```
 
-2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `EgorFedorov-UploadLabsMCP.zip` (under `dist/` for a source build) into it as a ZIP. Start or restart the game.
+4. Register the server in your stdio MCP client. Use `uvx` as the command and the arguments from step 3 through `upload-labs-mcp`. Omit the final `doctor` argument. For Codex, run the following command and start a new session.
 
-3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation.
-
-4. Install the Python server in a virtual environment. From a source checkout, run
-
-   ```bash
-   uv sync --locked --no-dev
+   ```sh
+   codex mcp add upload_labs -- uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl upload-labs-mcp
    ```
 
-   For a downloaded release, create the environment with `uv venv --python '>=3.11'`, then run `uv pip install /path/to/upload_labs_mcp-0.1.0-py3-none-any.whl`.
+5. Ask **“How many hacking nodes are on my desktop?”** The assistant can call `get_status()` and `list_groups()`. Try saving a baseline, changing a wire yourself and asking what changed.
 
-5. Run `.venv/bin/upload-labs-mcp doctor` to verify the selected game, mod, profile and port. Register the server with Codex, then open a new session.
-
-   ```bash
-   codex mcp add upload_labs -- "$PWD/.venv/bin/upload-labs-mcp"
-   ```
-
-   For another stdio MCP client, set its server command to the absolute path of the same executable. The client starts the Python process. [Codex MCP configuration](https://developers.openai.com/codex/mcp/)
+Upload Labs **3.0.16** (build 26834449) is the game version tested under Steam/Proton. Windows CI exercises the installed companion against a Godot test scene. See the [installation matrix and troubleshooting guide](docs/installation.md) for other configurations.
 
 ## Reading the desktop
 
@@ -154,6 +148,6 @@ The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a s
 
 The [candidate checklist](docs/rc-plan.md) records the package, fixture and licensed-game checks. Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
 
-Group related changes into a release when they give players a reason to update. For the first public release use `v0.1.0`. Keep the version in `pyproject.toml`, `uv.lock` and the mod manifest in sync, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
+Group related changes into a release when they give players a reason to update. Keep the version in `pyproject.toml`, `uv.lock` and the mod manifest in sync, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it. Follow the [Workshop and GitHub release checklist](docs/launch.md).
 
 Released under the [MIT License](LICENSE).

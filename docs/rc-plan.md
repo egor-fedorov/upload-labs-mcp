@@ -2,7 +2,18 @@
 
 The first public release targets version 0.1.0 for both the mod and the Python package. Before tagging it, run the packaged tests and the real-game rehearsal on the exact pair intended for publication. Record its commit and SHA-256 values.
 
-## Verified 0.1.0 build
+## Release artifacts
+
+The pair submitted for the 0.1.0 release audit has the following SHA-256 values. The workflow tests the same files on Linux and Windows. The [release checklist](launch.md) covers publication and the subscribed-item rehearsal.
+
+```text
+0e423bf8dcabd7a6e9a374d8d89c7707d3dbd03f44e966a4ac75c9ea45d7ba00  EgorFedorov-UploadLabsMCP.zip
+fe00e87baa1ac286de2443ad793b212a7e61d36d7e513cffa7436edc888fa556  upload_labs_mcp-0.1.0-py3-none-any.whl
+```
+
+A clean Linux environment running Python 3.14 passed all 60 packaged tests. A controlled rehearsal in Upload Labs 3.0.16 with the existing Workshop mods enabled returned `ready` from the installed companion’s doctor. It captured 12 hacking nodes, 41 ports and 18 directed connections. A restarted companion reopened the saved baseline, reproduced all seven resource rows and detected the single removed connection. The harness explicitly requests the extended budget for its manual group capture.
+
+## Earlier 0.1.0 candidate
 
 On 2026-12-08 the artifacts built from `d003263` passed two independent builds with setuptools 84.2.1. Each of three clean environments installed the wheel and ran the suite from outside the checkout against the mod ZIP.
 

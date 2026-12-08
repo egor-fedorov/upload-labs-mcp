@@ -2,7 +2,11 @@
 
 ## Unreleased
 
-The first public release is planned as **0.1.0** for Upload Labs 3.0.16 (build 26834449) on Steam/Proton.
+## 0.1.0 — release candidate
+
+First public release for Upload Labs 3.0.16 (build 26834449).
+
+- Subscribe through Steam Workshop and connect a Windows or Linux MCP client using the versioned companion wheel. Windows detects Steam libraries and the game settings in AppData, and coordinates archived snapshots across clients.
 
 - Enable the local, read-only MCP bridge in **Settings → Preferences → MCP Server**. It starts disabled and remembers the chosen port and enabled state across restarts.
 - Read the live desktop, individual nodes, ports and directed connections. Select categories or player-created Node Groups, include neighboring suppliers and consumers, or page through large desktops in 16 KiB responses.

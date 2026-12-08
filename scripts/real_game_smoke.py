@@ -18,6 +18,8 @@ from zipfile import ZipFile
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from upload_labs_mcp.settings import _vdf
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = "3606890"
 ROAMING = Path("pfx/drive_c/users/steamuser/AppData/Roaming/Upload Labs")
@@ -33,7 +35,8 @@ def setup(work, opts):
         raise ValueError("The test profile must own its complete Upload Labs data directory.")
     mods = work / "mods"
     mods.mkdir()
-    shutil.copy2(opts.zip, mods / (MOD + ".zip"))
+    if not opts.subscribed_item:
+        shutil.copy2(opts.zip, mods / (MOD + ".zip"))
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -45,12 +48,19 @@ def setup(work, opts):
         if profile.exists()
         else {"current_profile": "default", "profiles": {"default": {"mod_list": {}}}}
     )
+    if opts.subscribed_item:
+        # Force fresh discovery in the disposable profile even if the player once installed a manual ZIP.
+        for saved in profiles["profiles"].values():
+            saved["mod_list"].pop(MOD, None)
+        (data / "mod_loader_cache.json").unlink(missing_ok=True)
     active = profiles["profiles"][profiles["current_profile"]]["mod_list"]
     for entry in active:
         if entry != MOD and not opts.workshop:
             active[entry]["is_active"] = False
     profile.write_text(json.dumps(profiles))
-    if opts.probe:
+    if opts.demo:
+        (data / "rc-demo.marker").touch()
+    if opts.probe or opts.demo:
         (data / "rc-harness.marker").touch()
         namespace = "ReleaseQA-Probe"
         with ZipFile(mods / (namespace + ".zip"), "w") as archive:
@@ -130,9 +140,52 @@ async def check_resource_map(graph, totals, snapshot_id, pages):
     }
 
 
+def subscribed_archive(game, item_id, reference):
+    """Require a Steam-installed item in the game's own Workshop library."""
+    if not item_id.isascii() or not item_id.isdecimal() or int(item_id) <= 0:
+        raise ValueError("Provide the numeric Workshop item ID.")
+    workshop = game.resolve().parents[1] / "workshop"
+    acf = workshop / f"appworkshop_{APP}.acf"
+    try:
+        state = _vdf(acf)["AppWorkshop"]
+        manifest = state["WorkshopItemsInstalled"][item_id]["manifest"]
+    except (OSError, KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError(
+            f"Steam has no installed manifest for item {item_id} in {acf}. Subscribe and let the download finish."
+        ) from exc
+    archive = workshop / "content" / APP / item_id / (MOD + ".zip")
+    if not archive.is_file():
+        raise FileNotFoundError(f"Steam's installed item is missing {archive}. Verify the Workshop download.")
+    with archive.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    if digest != reference:
+        raise RuntimeError(
+            f"The Workshop ZIP in {archive} differs from the release. Wait for Steam to finish updating it."
+        )
+    return archive, manifest
+
+
+def require_workshop_load(log, archive):
+    suffix = "/".join(archive.parts[-5:]) + " loaded."
+    lines = log.read_text(errors="replace").replace("\\", "/").splitlines() if log.exists() else []
+    matches = [line for line in lines if "SUCCESS ModLoader:" in line and line.endswith("/" + suffix)]
+    copies = [
+        line
+        for line in lines
+        if "SUCCESS ModLoader:" in line and line.endswith("/" + archive.name + " loaded.")
+    ]
+    if len(matches) != 1 or copies != matches:
+        raise RuntimeError(
+            f"Expected one Mod Loader success record for {archive}, found {copies}. Inspect {log} and verify the installed Workshop item."
+        )
+    return matches[0]
+
+
 async def run(work, opts):
-    prefix, data, mods, settings = setup(work, opts)
     game = opts.game or opts.steam / "steamapps/common/Upload Labs"
+    zip_digest = hashlib.sha256(opts.zip.read_bytes()).hexdigest()
+    subscribed = subscribed_archive(game, opts.subscribed_item, zip_digest) if opts.subscribed_item else None
+    prefix, data, mods, settings = setup(work, opts)
     log = work / "game.log"
     command = [
         str(opts.runtime),
@@ -141,7 +194,7 @@ async def run(work, opts):
         str(opts.proton),
         "waitforexitandrun",
         "./Upload Labs.exe",
-        "--headless",
+        *(["--windowed", "--resolution", "1280x720", "--locale", "en"] if opts.demo else ["--headless"]),
         "--audio-driver",
         "Dummy",
         "--max-fps",
@@ -170,7 +223,7 @@ async def run(work, opts):
         },
     )
     report = {
-        "zip_sha256": hashlib.sha256(opts.zip.read_bytes()).hexdigest(),
+        "zip_sha256": zip_digest,
         "workshop": opts.workshop,
         "probe": opts.probe,
     }
@@ -200,14 +253,42 @@ async def run(work, opts):
 
                 pages = partial(read_records, client)
 
-                async with asyncio.timeout(60):
-                    while proc.poll() is None:
-                        status = await read("get_status")
-                        if status["status"] == "ready" and (await read("get_graph"))["nodes"]:
-                            break
-                        await asyncio.sleep(0.15)
-                    else:
-                        raise RuntimeError("The game exited before the desktop loaded.")
+                try:
+                    async with asyncio.timeout(60):
+                        while proc.poll() is None:
+                            status = await read("get_status")
+                            if status["status"] == "ready" and (await read("get_graph"))["nodes"]:
+                                break
+                            await asyncio.sleep(0.15)
+                        else:
+                            raise RuntimeError("The game exited before the desktop loaded.")
+                except (TimeoutError, RuntimeError):
+                    if subscribed:
+                        require_workshop_load(log, subscribed[0])
+                    raise
+                if subscribed:
+                    archive, installed_manifest = subscribed
+                    report["workshop_item"] = {
+                        "id": opts.subscribed_item,
+                        "steam_manifest": installed_manifest,
+                        "archive": str(archive),
+                        "load_record": require_workshop_load(log, archive),
+                    }
+                doctor = await asyncio.to_thread(
+                    subprocess.run,
+                    [str(opts.server.resolve()), "doctor", "--json", "--settings", str(settings)],
+                    env={**os.environ, "UPLOAD_LABS_MCP_STEAM_ROOT": str(opts.steam)},
+                    cwd=work,
+                    capture_output=True,
+                    text=True,
+                    timeout=12,
+                )
+                if doctor.returncode:
+                    raise RuntimeError(f"Installed companion doctor failed: {doctor.stdout} {doctor.stderr}")
+                diagnosis = json.loads(doctor.stdout)
+                if diagnosis["code"] != "ready" or diagnosis["game"]["session_id"] != status["session_id"]:
+                    raise RuntimeError(f"Doctor did not verify the same ready game session: {diagnosis}")
+                report["doctor"] = {key: diagnosis[key] for key in ("code", "server_version", "stage")}
                 with ZipFile(opts.zip) as artifact:
                     manifest = json.loads(artifact.read(f"mods-unpacked/{MOD}/manifest.json"))
                 assert status["server_version"] == status["mod_version"] == manifest["version_number"]
@@ -217,7 +298,7 @@ async def run(work, opts):
                     "get_graph", categories=["hacking"], include_neighbors=True, include_ports=True
                 )
                 scope = {"categories": ["hacking"], "include_neighbors": True}
-                base = await read("snapshot", scope=scope)
+                base = await read("snapshot", scope=scope, budget="extended")
                 assert base["node_count"] == len(raw["nodes"]) - len(raw["external_node_ids"])
                 assert base["connection_count"] == len(raw["connections"]) and base["phase"] == "post_tick"
                 groups = await read("list_groups")
@@ -238,6 +319,9 @@ async def run(work, opts):
                 archive = await read(
                     "snapshot", action="save", snapshot_id=base["snapshot_id"], name="Before rebuild"
                 )
+                if opts.demo:
+                    await capture_demo(opts.demo, data, raw, base, read, pages, action)
+                    return report
                 if opts.probe:
                     report["order"] = await action("order")
                     witness = report["order"]["node_id"]
@@ -356,6 +440,51 @@ async def run(work, opts):
     return report
 
 
+async def capture_demo(destination, data, graph, base, read, pages, action):
+    """Record two actual game frames and the wire identified by a frozen-baseline comparison."""
+    nodes = {node["id"]: node for node in graph["nodes"]}
+    wire = next(
+        edge
+        for edge in graph["connections"]
+        if nodes[edge["from"]["node_id"]]["category"] == nodes[edge["to"]["node_id"]]["category"] == "hacking"
+    )
+    source, target = wire["from"], wire["to"]
+    await action("frame_wire", source_id=source["node_id"], target_id=target["node_id"])
+    await asyncio.sleep(4)
+    destination.mkdir(parents=True, exist_ok=True)
+    for stage in ("before", "after"):
+        if stage == "after":
+            await action(
+                "disconnect",
+                node_id=source["node_id"],
+                port_id=source["port_id"],
+                target_id=target["port_id"],
+            )
+        await action("screenshot")
+        shutil.copyfile(data / "rc-frame.png", destination / f"{stage}.png")
+    after = await read(
+        "snapshot", scope={"categories": ["hacking"], "include_neighbors": True}, budget="extended"
+    )
+    diff = await pages("compare_snapshots", {"before": base["snapshot_id"], "after": after["snapshot_id"]})
+    (change,) = [row for row in diff if row["kind"] == "connection_removed"]
+    assert change["from"] == source and change["to"] == target
+    for side in ("from", "to"):
+        endpoint = change[side]
+        node = nodes[endpoint["node_id"]]
+        port = next(p for p in node["ports"] if p["id"] == endpoint["port_id"])
+        endpoint.update(node=node["type"], name=node["name"], port=port["name"], resource=port["resource"])
+    result = {
+        "game_version": (await read("get_status"))["game_version"],
+        "baseline": "Before rebuild",
+        "scope": "hacking",
+        "nodes": base["node_count"],
+        "ports": sum(len(n.get("ports", [])) for n in nodes.values()),
+        "connections_before": base["connection_count"],
+        "change": change,
+    }
+    (destination / "change.json").write_text(json.dumps(result, indent=2) + "\n")
+
+
 def compact_record(row):
     return json.dumps(row, separators=(",", ":"))
 
@@ -369,6 +498,14 @@ def main():
     )
     parser.add_argument(
         "--proton", type=Path, default=Path("/usr/share/steam/compatibilitytools.d/proton-cachyos-slr/proton")
+    )
+    parser.add_argument(
+        "--demo", type=Path, help="Record a before/after wire comparison on a graphical test display."
+    )
+    parser.add_argument(
+        "--subscribed-item",
+        metavar="ID",
+        help="Require Steam's installed Workshop ZIP, match it against --zip and verify its loader path.",
     )
     parser.add_argument("--game", type=Path)
     parser.add_argument("--prefix", type=Path)

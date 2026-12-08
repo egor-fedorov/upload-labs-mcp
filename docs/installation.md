@@ -2,22 +2,17 @@
 
 ## Start with the packaged pair
 
-1. Unpack the release bundle if needed. Keep `EgorFedorov-UploadLabsMCP.zip` intact. If the bundle includes `SHA256SUMS`, run `sha256sum --check SHA256SUMS` from the directory containing both packages.
-2. In Steam, open **Upload Labs → Manage → Browse local files**. Place the mod ZIP in the `mods` directory alongside the game executable. Create that directory if necessary.
-3. Create a dedicated environment with Python 3.11 or newer. From the directory containing the matching wheel, run the following commands. Use a directory with exactly one downloaded Upload Labs MCP wheel.
+Follow the [Workshop and companion quick start](../README.md#install-the-mcp-companion) for a pinned, cross-platform installation. The same computer runs the game and your stdio MCP client.
 
-   ```bash
-   python3 -m venv .venv
-   .venv/bin/python -m pip install ./upload_labs_mcp-*.whl
-   ```
+For a manual install, download the ZIP, wheel and `SHA256SUMS` from the [release](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0). In Steam open **Upload Labs → Manage → Browse local files**. Place the intact ZIP in the `mods` directory next to the executable. Skip this copy when subscribed through Workshop.
 
-4. Restart the game, load a desktop and open **Settings → Preferences → MCP Server**. Select **Enable MCP Server**. The initial port is `37689`. Enter a different port and press **Enter** or **Apply** to change it. If a port is busy, the running listener keeps its previous port.
-5. Run `.venv/bin/upload-labs-mcp doctor` in a terminal. Look for `ready` and the game and mod versions. Register the absolute path to `.venv/bin/upload-labs-mcp` as a stdio server in your MCP client. The client starts this process. The game listens on IPv4 loopback.
+To install a downloaded wheel in a dedicated environment, run `uv venv --python 3.14` and `uv pip install ./upload_labs_mcp-0.1.0-py3-none-any.whl` in the same directory. Use the absolute path to `.venv/Scripts/upload-labs-mcp.exe` on Windows or `.venv/bin/upload-labs-mcp` on Linux as your MCP client command. Restart the game, load a desktop and enable **Settings → Preferences → MCP Server**. Run the same command with `doctor` to check the selected settings, port and versions. The initial port is `37689`. Press **Enter** or **Apply** after changing the port.
 
 ## Installation matrix
 
 | Configuration | Evidence |
 | --- | --- |
+| Windows, Steam | Clean Windows runner with the installed wheel and a packaged Godot fixture. A native Windows Steam game session remains unverified. |
 | CachyOS, system Steam, Windows depot under Proton | Reference setup on build 26834449, game 3.0.16, embedded Godot 4.7.2, bundled Godot Mod Loader 7.0.1. The installed depot is 3606891. |
 | Additional Steam libraries and custom Proton prefix | Discovery is covered by fixtures. Set `STEAM_COMPAT_DATA_PATH` when launching the MCP process against a separate prefix. |
 | Native Linux depot | Experimental. Steam lists depot 3606892 with executable `Upload Labs.x86_64`. Native settings discovery is tested on fixtures. The isolated anonymous SteamCMD attempt for the RC received a license error for the public Linux manifest. A real licensed native run is outstanding. |
@@ -38,7 +33,7 @@ The resolver uses these sources in order.
 
 1. `--settings` or `UPLOAD_LABS_MCP_SETTINGS`. An explicit missing, malformed or unreadable file produces `invalid_config`.
 2. `STEAM_COMPAT_DATA_PATH`, pointing at a Proton prefix's parent directory containing `pfx`. The settings file is `pfx/drive_c/users/steamuser/AppData/Roaming/Upload Labs/upload-labs-mcp.json`.
-3. Steam library discovery. `UPLOAD_LABS_MCP_STEAM_ROOT` selects a directory containing `steamapps` and its library list. The default search includes `$XDG_DATA_HOME/Steam`, `~/.steam/steam`, and the Steam Flatpak roots under `~/.var/app/com.valvesoftware.Steam`. The resolver checks each listed library, deduplicates aliases and reports multiple valid installations. For Proton, it uses `steamapps/compatdata/3606890`. For native Linux it uses `$XDG_DATA_HOME/Upload Labs/upload-labs-mcp.json` in the host or Flatpak data directory. The default host `XDG_DATA_HOME` is `~/.local/share`.
+3. Steam library discovery. `UPLOAD_LABS_MCP_STEAM_ROOT` selects a directory containing `steamapps` and its library list. On Windows the resolver uses the current user’s Steam registry path and Program Files, follows libraryfolders.vdf and reads `%APPDATA%\Upload Labs\upload-labs-mcp.json`. Saved analysis archives default to `%LOCALAPPDATA%\Upload Labs MCP\snapshots`. On Linux the default search includes `$XDG_DATA_HOME/Steam`, `~/.steam/steam`, and the Steam Flatpak roots under `~/.var/app/com.valvesoftware.Steam`. The resolver checks each listed library, deduplicates aliases and reports multiple valid installations. For Proton, it uses `steamapps/compatdata/3606890`. For native Linux it uses `$XDG_DATA_HOME/Upload Labs/upload-labs-mcp.json` in the host or Flatpak data directory. The default host `XDG_DATA_HOME` is `~/.local/share`.
 
 Saved settings determine the port and whether the bridge is enabled. When the discovered profile has no settings file, `UPLOAD_LABS_MCP_PORT` supplies the port, followed by default `37689`. Enter a decimal port between 1 and 65535. A saved disabled flag suppresses the connection attempt. Each tool call reads the current settings so port changes are effective in the same MCP session.
 

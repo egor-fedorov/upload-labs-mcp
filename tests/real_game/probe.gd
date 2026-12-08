@@ -18,7 +18,7 @@ func _process(_delta: float) -> void:
 	var desktop = Globals.desktop
 	if not is_instance_valid(desktop) or not is_instance_valid(desktop.windows):
 		return
-	if not attached and desktop.windows.get_child_count() > 0:
+	if not attached and desktop.windows.get_child_count() > 0 and not FileAccess.file_exists("user://rc-demo.marker"):
 		for node in desktop.windows.get_children():
 			var title = node.get_node_or_null("TitlePanel/TitleContainer/Title")
 			if title is Label and node.get("window") != "group":
@@ -57,6 +57,13 @@ func _process(_delta: float) -> void:
 					if str(p.id) == str(req.port_id) and not p.outputs.is_empty():
 						previous_source = p
 						previous_target = p.outputs[0]
+						if req.has("target_id"):
+							for target in p.outputs:
+								if str(target.id) == str(req.target_id):
+									previous_target = target
+									break
+							if str(previous_target.id) != str(req.target_id):
+								break
 						Signals.delete_connection.emit(previous_source.id, previous_target.id)
 						reply.ok = not p.outputs.has(previous_target)
 						break
@@ -77,6 +84,21 @@ func _process(_delta: float) -> void:
 							reply["stock"] = input.count
 							reply["node_id"] = str(w.get_instance_id())
 							reply["port_id"] = str(input.id)
+	elif req.action == "frame_wire":
+		var source = instance_from_id(int(req.source_id))
+		var target = instance_from_id(int(req.target_id))
+		var camera = get_viewport().get_camera_2d()
+		if is_instance_valid(camera) and is_instance_valid(source) and is_instance_valid(target):
+			var bounds := Rect2(source.global_position, source.size).merge(Rect2(target.global_position, target.size))
+			camera.global_position = bounds.get_center()
+			var scale_factor = minf(1.0, minf(1100.0 / maxf(1.0, bounds.size.x), 450.0 / maxf(1.0, bounds.size.y)))
+			camera.zoom = Vector2.ONE * scale_factor
+			camera.reset_smoothing()
+		reply.ok = true
+	elif req.action == "screenshot":
+		await RenderingServer.frame_post_draw
+		var frame := get_viewport().get_texture().get_image()
+		reply.ok = frame != null and frame.save_png("user://rc-frame.png") == OK
 	elif req.action == "prepare_processor":
 		var stock: Node
 		for node in desktop.windows.get_children():

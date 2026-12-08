@@ -1,0 +1,16 @@
+Trace a resource, investigate an idle node, or see what changed after you rewired your factory.
+
+Upload Labs MCP lets a local MCP-compatible assistant inspect the desktop you're playing. Ask where a resource enters your hacking group, which machines it feeds, or what changed since a saved baseline. The mod reads game state. You make the changes in the game.
+
+[b]Try it[/b]
+1. Subscribe, restart Upload Labs and load a desktop.
+2. Open Settings → Preferences → MCP Server and turn on Enable MCP Server.
+3. [url=https://github.com/egor-fedorov/upload-labs-mcp#install-the-mcp-companion]Install the matching 0.1.0 Python companion[/url] on the same computer. Run its doctor command and connect your MCP client.
+4. Ask “How many hacking nodes do I have?” Then ask it to save a baseline, rewire a connection yourself and ask “What changed?”
+
+[b]A real comparison[/b]
+On our test desktop the assistant inspected 12 hacking nodes, 41 ports and 18 connections. After one wire was removed, the comparison identified Build Infection / Damage → Spread Infection / DamageIn. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/README.md]See the captured frames and result.[/url]
+
+For Upload Labs 3.0.16. Tested in the Steam game under Proton. Windows companion checks use a packaged Godot test scene. The bridge starts disabled, listens on this computer and lets you choose its port.
+
+[url=https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0]Download v0.1.0[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a problem[/url]
