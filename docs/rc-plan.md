@@ -1,6 +1,8 @@
-# 0.6.0 candidate verification
+# First public release verification
 
-This work log tracks the integrated candidate for Upload Labs 3.0.16, build 26834449, on CachyOS with Steam/Proton, Godot 4.7.2 and the game's bundled Godot Mod Loader 7.0.1. The packaging version is 0.6.0 in both components. The candidate is identified by its source commit and the hashes below. Player-visible changes stay under Unreleased until a release is chosen.
+The first public release targets version 0.1.0 for both the mod and the Python package. Before tagging it, run the packaged tests and the real-game rehearsal on the exact pair intended for publication. Record its commit and SHA-256 values.
+
+The verification matrix below records an earlier internal build numbered 0.6.0. It ran on Upload Labs 3.0.16, build 26834449, on CachyOS with Steam/Proton, Godot 4.7.2 and the game's bundled Godot Mod Loader 7.0.1.
 
 ## Starting point and completed stages
 
@@ -32,29 +34,31 @@ At baseline commit `ac62143`, the ZIP and wheel passed nine packaged-scene tests
 
 The real-game runs used the installed Windows game binary and headless rendering on isolated writable copies. The game logged unavailable Steam stats/DLC services and unrelated missing stock autoload/ad resources in that environment. Candidate assertions cover the loaded desktop and its read path. Interactive rendering, Steam Cloud, achievements and DLC transactions have separate dependencies.
 
-## Reproduce the candidate
+## Internal build evidence
 
-The two distributed files have these SHA-256 values.
+The earlier 0.6.0 rehearsal used the following files built from commit `b9d655a`.
 
 ```text
 531606d478b5c839b9e70cd5ee4a840dabfaa3d76195cc1627ee03c167350699  EgorFedorov-UploadLabsMCP.zip
 a747c7a792c220e3951845b9a2f4673f396be171e44d054f43b8fe0a33fd3a01  upload_labs_mcp-0.6.0-py3-none-any.whl
 ```
 
+## Verify the 0.1.0 candidate
+
 With the pinned build backend installed, run the following from the checkout. Use a clean virtual environment for each SDK endpoint. The fixture tests need the `godot` executable on PATH. The loader rehearsal additionally requires a licensed local game, a populated Proton profile with a desktop, and the matching Proton runtime. Command-line overrides select nondefault locations.
 
 ```bash
-python scripts/build_rc.py --out dist/rc
-(cd dist/rc && sha256sum --check SHA256SUMS)
+python scripts/build_rc.py --out dist/rc-0.1.0
+(cd dist/rc-0.1.0 && sha256sum --check SHA256SUMS)
 root="$PWD"
 qa="$(mktemp -d)"
 python3.11 -m venv "$qa/venv"
-"$qa/venv/bin/pip" install dist/rc/*.whl 'mcp==2.0.0'
-(cd "$qa" && UPLOAD_LABS_TEST_MOD_ZIP="$root/dist/rc/EgorFedorov-UploadLabsMCP.zip" \
+"$qa/venv/bin/pip" install dist/rc-0.1.0/*.whl 'mcp==2.0.0'
+(cd "$qa" && UPLOAD_LABS_TEST_MOD_ZIP="$root/dist/rc-0.1.0/EgorFedorov-UploadLabsMCP.zip" \
     "$qa/venv/bin/python" -m unittest discover -s "$root/tests" -v)
 # Repeat with Python 3.14 and mcp==2.3.0 in a fresh directory.
 
-export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc/EgorFedorov-UploadLabsMCP.zip"
+export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc-0.1.0/EgorFedorov-UploadLabsMCP.zip"
 "$qa/venv/bin/python" tests/benchmark_analytics.py --full
 "$qa/venv/bin/python" tests/benchmark_pages.py
 "$qa/venv/bin/python" scripts/real_game_smoke.py \

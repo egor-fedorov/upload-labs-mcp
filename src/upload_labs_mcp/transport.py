@@ -35,13 +35,13 @@ MODELS: dict[str, type[Model]] = {
     "capture_snapshot": SnapshotDoc,
     "get_resource_info": Resource,
 }
-UPGRADES = {
-    "list_groups": "0.3.0",
-    "get_filtered_graph": "0.3.0",
-    "get_detailed_graph": "0.4.0",
-    "get_graph_page": "0.5.0",
-    "capture_snapshot": "0.6.0",
-    "get_resource_info": "0.6.0",
+OPTIONAL_METHODS = {
+    "list_groups",
+    "get_filtered_graph",
+    "get_detailed_graph",
+    "get_graph_page",
+    "capture_snapshot",
+    "get_resource_info",
 }
 
 
@@ -124,9 +124,11 @@ async def request_at(port: int, method: str, **params: object) -> dict[str, Any]
         raise WireError("protocol_mismatch", "Check the selected port and installed bridge version.")
     if isinstance(error := reply.get("error"), dict):
         code = str(error.get("code", "invalid_reply"))
-        if code == "unknown_method" and method in UPGRADES:
+        if code == "unknown_method" and method in OPTIONAL_METHODS:
             raise WireError(
-                "upgrade_required", f"Install mod {UPGRADES[method]} or later and restart Upload Labs."
+                "upgrade_required",
+                f"The running mod does not support {method}. "
+                "Install the mod ZIP from the same build as the Python wheel and restart Upload Labs.",
             )
         raise WireError(code, str(error.get("message", "The bridge rejected this operation.")))
     result = reply.get("result")

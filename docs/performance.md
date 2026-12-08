@@ -5,10 +5,10 @@
 Run on a machine with headless Godot 4.7.2 on `PATH`. From the checkout, build the release pair and install its wheel in a fresh environment. The example uses a temporary Linux environment and the same SDK version as the reference run.
 
 ```bash
-python scripts/build_rc.py --out dist/rc
+python scripts/build_rc.py --out dist/rc-0.1.0
 python -m venv /tmp/upload-labs-benchmark
-/tmp/upload-labs-benchmark/bin/pip install dist/rc/upload_labs_mcp-*.whl 'mcp==2.3.0'
-export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc/EgorFedorov-UploadLabsMCP.zip"
+/tmp/upload-labs-benchmark/bin/pip install dist/rc-0.1.0/upload_labs_mcp-*.whl 'mcp==2.3.0'
+export UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc-0.1.0/EgorFedorov-UploadLabsMCP.zip"
 /tmp/upload-labs-benchmark/bin/python tests/benchmark_analytics.py --full
 /tmp/upload-labs-benchmark/bin/python tests/benchmark_pages.py
 ```
@@ -28,7 +28,7 @@ The legacy page benchmark records p95 first-page and continuation work for one a
 
 ## Reference run
 
-The full matrix ran on CachyOS x86-64, Intel Core i5-12400F, headless Godot 4.7.2, Python 3.14 and MCP SDK 2.3.0. The installed 0.6.0 pair had SHA-256 prefixes `531606d478b5` (ZIP) and `a747c7a792c2` (wheel). Raw and MCP captures are independent single samples per cell. Repeated timing is identified in the tables.
+The full matrix ran on CachyOS x86-64, Intel Core i5-12400F, headless Godot 4.7.2, Python 3.14 and MCP SDK 2.3.0. The internal development build used for these measurements was numbered 0.6.0 and had SHA-256 prefixes `531606d478b5` (ZIP) and `a747c7a792c2` (wheel). Raw and MCP captures are independent single samples per cell. Repeated timing is identified in the tables.
 
 ### Extended detailed selection
 

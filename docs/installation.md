@@ -62,10 +62,12 @@ Saved settings determine the port and whether the bridge is enabled. When the di
 
 Keep the previous wheel and a backup of the current ZIP outside all mod discovery directories. Close the game, replace the ZIP in `mods`, update the same venv with `.venv/bin/python -m pip install --upgrade /path/to/the/new.whl`, restart the game and reconnect the MCP client. The JSON file in game user data holds the enabled switch and port across updates. Compare `doctor` output before and after the change.
 
+When switching from an unpublished development build, use the ZIP and wheel from the same build even if the old version number is equal or higher. Replace the ZIP and install the exact wheel in a fresh venv, or run `.venv/bin/python -m pip install --force-reinstall ./upload_labs_mcp-0.1.0-py3-none-any.whl` in the dedicated environment. Restart the game and reconnect the client.
+
 If both `Egorf-UploadLabsMCP` and `EgorFedorov-UploadLabsMCP` appear, move the legacy ZIP outside `mods`. A Workshop subscription and a manual ZIP can also supply duplicate copies. Manage the subscription in Steam. Roll back by restoring the previous ZIP and wheel as a pair.
 
 To remove the integration, disable the in-game listener, close the game, remove the mod ZIP or unsubscribe from its Workshop item, unregister the stdio server in the client, and uninstall the package from its environment. User settings and any explicitly archived snapshots can be kept for a later installation. Avoid removing the game's data directory, which also holds saves and schematics.
 
 ## Candidate build
 
-In a Python environment containing `setuptools==84.2.1`, run `python scripts/build_rc.py --out dist/rc`. The command builds two wheel source copies and two deterministic ZIPs, verifies package versions and hashes, and writes the pair and `SHA256SUMS` into the chosen directory. Use a clean destination for a different version. The candidate uses the same three-part numeric version in both packages because the bundled loader validates that format. Identify local candidate iterations by commit and SHA-256. A version tag is only needed when preparing a GitHub Release.
+In a Python environment containing `setuptools==84.2.1`, run `python scripts/build_rc.py --out dist/rc-0.1.0`. The command builds two wheel source copies and two deterministic ZIPs, verifies package versions and hashes, and writes the pair and `SHA256SUMS` into the chosen directory. Use a clean destination for a different version. The candidate uses the same three-part numeric version in both packages because the bundled loader validates that format. Identify local candidate iterations by commit and SHA-256. A version tag is only needed when preparing a GitHub Release.

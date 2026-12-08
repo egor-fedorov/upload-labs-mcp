@@ -21,7 +21,7 @@ Start with `get_status()` and `list_groups()`. For a retained baseline call `sna
 
 ## Installation
 
-The 0.6.0 candidate is built locally from this checkout. See the [candidate build instructions](docs/installation.md#candidate-build) for the matching ZIP and wheel. The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
+The first public release in development is 0.1.0. See the [candidate build instructions](docs/installation.md#candidate-build) for the matching ZIP and wheel. The target is Upload Labs 3.0.16 on Steam under Linux/Proton (build 26834449, Godot Mod Loader 7.0.1). Install Python 3.11+ and a stdio-capable MCP client on the same computer as the game. For a source installation, run the commands from the repository root. For a release installation, use the directory containing the downloaded files.
 
 1. Download the mod ZIP and Python wheel from the same GitHub release, or build the mod ZIP from source.
 
@@ -31,7 +31,7 @@ The 0.6.0 candidate is built locally from this checkout. See the [candidate buil
 
 2. In Steam, open **Upload Labs → Manage → Browse local files**. Create a `mods` directory next to `Upload Labs.exe` and copy `EgorFedorov-UploadLabsMCP.zip` (under `dist/` for a source build) into it as a ZIP. Start or restart the game.
 
-3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation and on the first upgrade from 0.1.0.
+3. In the game, open **Settings → Preferences**, scroll to **MCP Server**, and turn on **Enable MCP Server**. The bridge starts disabled on a fresh installation.
 
 4. Install the Python server in a virtual environment. From a source checkout, run
 
@@ -39,7 +39,7 @@ The 0.6.0 candidate is built locally from this checkout. See the [candidate buil
    uv sync --locked --no-dev
    ```
 
-   For a downloaded release, create the environment with `uv venv --python '>=3.11'`, then run `uv pip install /path/to/upload_labs_mcp-0.6.0-py3-none-any.whl`.
+   For a downloaded release, create the environment with `uv venv --python '>=3.11'`, then run `uv pip install /path/to/upload_labs_mcp-0.1.0-py3-none-any.whl`.
 
 5. Run `.venv/bin/upload-labs-mcp doctor` to verify the selected game, mod, profile and port. Register the server with Codex, then open a new session.
 
@@ -69,7 +69,7 @@ Port details include the resource, current count, production, required amount, a
 
 The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
 
-Use `get_node` on a returned ID for port measurements. IDs last for the lifetime of the node in the current game session. Refresh the graph after `node_not_found`, or call `list_groups` after `group_not_found` or `unknown_category`. With a 0.2.0 mod, the Python server can still read the full graph and individual nodes. Install the matching mod ZIP and restart Upload Labs to enable filtering.
+Use `get_node` on a returned ID for port measurements. IDs last for the lifetime of the node in the current game session. Refresh the graph after `node_not_found`, or call `list_groups` after `group_not_found` or `unknown_category`. If a development build lacks filter support, the Python server can still read the full graph and individual nodes. Install the mod ZIP from the same build as the wheel and restart Upload Labs to enable filtering.
 
 ### Reading a large save
 
@@ -147,6 +147,6 @@ The detailed 1,000-node snapshot used 1,017,276 bytes on the game bridge. In a s
 
 The [candidate checklist](docs/rc-plan.md) records the package, fixture and licensed-game checks. Use Conventional Commits for day-to-day changes. Add player-visible changes and upgrade notes to the `Unreleased` section of the changelog as they land. GitHub Actions builds and tests the mod ZIP and Python wheel on pull requests and pushes to `main`. The resulting artifacts are available for testing between releases.
 
-Group related changes into a release when they give players a reason to update. At that point, set the same version in `pyproject.toml` and the mod manifest, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
+Group related changes into a release when they give players a reason to update. For the first public release use `v0.1.0`. Keep the version in `pyproject.toml`, `uv.lock` and the mod manifest in sync, move the accumulated notes under a dated version heading, and keep an empty `Unreleased` section for the next cycle. Pushing the matching `vX.Y.Z` tag tests both packages and attaches them to a draft GitHub Release. Review the draft before publishing it.
 
 Released under the [MIT License](LICENSE).

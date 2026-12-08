@@ -1,7 +1,7 @@
 {
   "name": "UploadLabsMCP",
   "namespace": "EgorFedorov",
-  "version_number": "0.6.0",
+  "version_number": "0.1.0",
   "description": "Read the current desktop graph from a local MCP client.",
   "website_url": "https://github.com/egor-fedorov/upload-labs-mcp",
   "dependencies": [],

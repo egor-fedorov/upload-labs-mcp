@@ -403,10 +403,12 @@ class LegacyBridge(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("upgrade_required", error.content[0].text)
             detailed = await client.call_tool("get_graph", {"categories": ["hacking"], "include_ports": True})
             self.assertTrue(detailed.is_error)
-            self.assertIn("0.4.0", detailed.content[0].text)
+            self.assertIn("get_detailed_graph", detailed.content[0].text)
+            self.assertIn("same build", detailed.content[0].text)
             page = await client.call_tool("get_graph_page")
             self.assertTrue(page.is_error)
-            self.assertIn("0.5.0", page.content[0].text)
+            self.assertIn("get_graph_page", page.content[0].text)
+            self.assertIn("same build", page.content[0].text)
         self.assertEqual(
             methods,
             [
