@@ -127,7 +127,7 @@ class DiscoveryTests(unittest.TestCase):
         prefs = self.data / "Upload Labs" / FILENAME
         save(prefs, False)
         result = self.resolve()
-        self.assertEqual(result.installs[0].directory, library / "steamapps/common/Upload Labs")
+        self.assertTrue(result.installs[0].directory.samefile(library / "steamapps/common/Upload Labs"))
         self.assertEqual(result.installs[0].runtime, "windows")
         self.assertEqual((result.settings, result.settings_source, result.enabled), (prefs, "windows", False))
         self.assertEqual(result.port, 51515)
@@ -168,6 +168,7 @@ class DoctorHandshakeTests(unittest.IsolatedAsyncioTestCase):
     async def test_disabled_then_selected_port(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, {"UPLOAD_LABS_MCP_STEAM_ROOT": str(root)}, clear=True))
+        self.enterContext(patch.object(Path, "home", side_effect=RuntimeError("Profile is unavailable")))
         settings = root / FILENAME
         from importlib.metadata import version
 

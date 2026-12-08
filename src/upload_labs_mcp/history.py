@@ -305,9 +305,9 @@ class History:
         if self.directory is not None:
             base = Path(self.directory)
         elif sys.platform == "win32":
-            base = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData/Local")) / "Upload Labs MCP"
+            base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Upload Labs MCP"
         else:
-            base = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state")) / "upload-labs-mcp"
+            base = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "upload-labs-mcp"
         directory = base / "snapshots"
         try:
             info = directory.lstat()

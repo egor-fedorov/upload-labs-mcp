@@ -192,30 +192,41 @@ def _windows_steam_root() -> Path | None:
     return None
 
 
-def discover(env: Mapping[str, str], home: Path, issues: list[str]) -> list[Installation]:
+def _windows_data(env: Mapping[str, str], home: Path | None) -> Path:
+    return Path(env["APPDATA"]) if env.get("APPDATA") else (home or Path.home()) / "AppData/Roaming"
+
+
+def discover(env: Mapping[str, str], home: Path | None, issues: list[str]) -> list[Installation]:
+    override = env.get("UPLOAD_LABS_MCP_STEAM_ROOT")
+    flatpak = None
     if WINDOWS:
-        data = Path(env.get("APPDATA", str(home / "AppData/Roaming")))
+        data = _windows_data(env, home)
+        if override:
+            roots = [(Path(override).expanduser(), data)]
+        else:
+            program_files = Path(
+                env.get("ProgramFiles(x86)") or env.get("ProgramFiles") or r"C:\Program Files (x86)"
+            )
+            roots = [(program_files / "Steam", data)]
+            if registered := _windows_steam_root():
+                roots.insert(0, (registered, data))
     else:
+        home = home or Path.home()
         data = Path(env.get("XDG_DATA_HOME", str(home / ".local/share")))
-    flatpak = home / ".var/app/com.valvesoftware.Steam"
-    if override := env.get("UPLOAD_LABS_MCP_STEAM_ROOT"):
-        root = Path(override).expanduser()
-        user_data = root.parent if root in {flatpak / "data/Steam", flatpak / ".local/share/Steam"} else data
-        roots = [(root, user_data)]
-    elif WINDOWS:
-        program_files = Path(
-            env.get("ProgramFiles(x86)") or env.get("ProgramFiles") or r"C:\Program Files (x86)"
-        )
-        roots = [(program_files / "Steam", data)]
-        if registered := _windows_steam_root():
-            roots.insert(0, (registered, data))
-    else:
-        roots = [
-            (data / "Steam", data),
-            (home / ".steam/steam", data),
-            (flatpak / "data/Steam", flatpak / "data"),
-            (flatpak / ".local/share/Steam", flatpak / ".local/share"),
-        ]
+        flatpak = home / ".var/app/com.valvesoftware.Steam"
+        if override:
+            root = Path(override).expanduser()
+            user_data = (
+                root.parent if root in {flatpak / "data/Steam", flatpak / ".local/share/Steam"} else data
+            )
+            roots = [(root, user_data)]
+        else:
+            roots = [
+                (data / "Steam", data),
+                (home / ".steam/steam", data),
+                (flatpak / "data/Steam", flatpak / "data"),
+                (flatpak / ".local/share/Steam", flatpak / ".local/share"),
+            ]
     installs = []
     visited = set()
     for root, user_data in roots:
@@ -224,7 +235,7 @@ def discover(env: Mapping[str, str], home: Path, issues: list[str]) -> list[Inst
         except (OSError, RuntimeError) as exc:
             issues.append(f"Cannot resolve {root}: {exc}")
             continue
-        if owner.is_relative_to(flatpak) and owner.name == "Steam":
+        if flatpak is not None and owner.is_relative_to(flatpak) and owner.name == "Steam":
             # A host Steam alias may point straight into the Flatpak data mount.
             user_data = owner.parent
         for location in _libraries(root, issues):
@@ -255,7 +266,11 @@ def resolve_connection(
     explicit = settings if settings is not None else env.get("UPLOAD_LABS_MCP_SETTINGS")
     prefix = None if WINDOWS else env.get("STEAM_COMPAT_DATA_PATH")
     if inventory or not (explicit or prefix):
-        conn.installs = discover(env, home or Path.home(), conn.issues)
+        try:
+            conn.installs = discover(env, home, conn.issues)
+        except RuntimeError as exc:
+            # An explicit settings file still works when the client omits the user profile.
+            conn.issues.append(f"Cannot locate the Steam profile: {exc}")
     if explicit:
         conn.settings = Path(explicit).expanduser()
         conn.settings_source = "explicit"
@@ -280,7 +295,7 @@ def resolve_connection(
             )
             return conn
         elif WINDOWS:
-            data = Path(env.get("APPDATA", str((home or Path.home()) / "AppData/Roaming")))
+            data = _windows_data(env, home)
             conn.settings = data / "Upload Labs" / FILENAME
             conn.settings_source = "windows"
     if conn.settings:

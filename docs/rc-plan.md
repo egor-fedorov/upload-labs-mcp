@@ -8,7 +8,7 @@ The pair submitted for the 0.1.0 release audit has the following SHA-256 values.
 
 ```text
 0e423bf8dcabd7a6e9a374d8d89c7707d3dbd03f44e966a4ac75c9ea45d7ba00  EgorFedorov-UploadLabsMCP.zip
-fe00e87baa1ac286de2443ad793b212a7e61d36d7e513cffa7436edc888fa556  upload_labs_mcp-0.1.0-py3-none-any.whl
+d071a7e041975639688aafe881b835b88670a22ed3b44dbbbd00f69b54cbe3c3  upload_labs_mcp-0.1.0-py3-none-any.whl
 ```
 
 A clean Linux environment running Python 3.14 passed all 60 packaged tests. A controlled rehearsal in Upload Labs 3.0.16 with the existing Workshop mods enabled returned `ready` from the installed companion’s doctor. It captured 12 hacking nodes, 41 ports and 18 directed connections. A restarted companion reopened the saved baseline, reproduced all seven resource rows and detected the single removed connection. The harness explicitly requests the extended budget for its manual group capture.
