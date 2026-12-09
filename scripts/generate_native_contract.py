@@ -2,8 +2,10 @@
 
 import argparse
 import asyncio
+import inspect
 import json
 from pathlib import Path
+from typing import Any
 
 from upload_labs_mcp.contracts import SnapshotDoc
 from upload_labs_mcp.server import mcp, skills
@@ -12,7 +14,7 @@ NATIVE = Path(__file__).resolve().parents[1] / "mods-unpacked/EgorFedorov-Upload
 
 
 async def documents() -> dict:
-    catalog = {}
+    catalog: dict[str, Any] = {}
     for key, getter in (
         ("tools", mcp.list_tools),
         ("prompts", mcp.list_prompts),
@@ -22,6 +24,12 @@ async def documents() -> dict:
         catalog[key] = [
             obj.model_dump(mode="json", by_alias=True, exclude_none=True) for obj in await getter()
         ]
+    # Python 3.13+ strips leading indentation in compiled docstrings. Normalize
+    # multiline tool descriptions from older interpreters to the same wire text.
+    for tool in catalog["tools"]:
+        description = tool.get("description", "")
+        if "\n" in description:
+            tool["description"] = inspect.cleandoc(description) + "\n"
     help_uri = "upload-labs://help/measurements"
     help_resource = mcp._resource_manager._resources[help_uri]
     read_help = getattr(help_resource, "fn")
