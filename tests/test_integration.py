@@ -236,7 +236,10 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(status["supports_graph_filters"])
                 self.assertTrue(status["supports_graph_ports"])
                 self.assertEqual(status["server_version"], version("upload-labs-mcp"))
-                self.assertEqual(status["mod_version"], status["server_version"])
+                manifest = project / "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
+                mod_version = json.loads(manifest.read_text())["version_number"]
+                self.assertEqual(status["mod_version"], mod_version)
+                matching = mod_version == status["server_version"]
                 doctor = await asyncio.create_subprocess_exec(
                     str(CLI),
                     "doctor",
@@ -245,11 +248,13 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                     stdout=asyncio.subprocess.PIPE,
                 )
                 stdout, _ = await asyncio.wait_for(doctor.communicate(), timeout=20)
-                self.assertEqual(doctor.returncode, 0, stdout)
+                self.assertEqual(doctor.returncode, 0 if matching else 1, stdout)
                 report = json.loads(stdout)
-                self.assertEqual((report["code"], report["port"]), ("ready", port))
+                self.assertEqual(
+                    (report["code"], report["port"]), ("ready" if matching else "version_mismatch", port)
+                )
                 self.assertEqual(report["settings_source"], "windows" if os.name == "nt" else "proton")
-                self.assertEqual(report["game"]["mod_version"], version("upload-labs-mcp"))
+                self.assertEqual(report["game"]["mod_version"], mod_version)
                 groups = await read("list_groups")
                 counts = {c["id"]: c["node_count"] for c in groups["categories"]}
                 self.assertEqual(
@@ -342,10 +347,9 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 initial = await stage(project, "inspect")
                 self.assertEqual(initial, {"enabled": False, "port": str(initial_port), "error": ""})
                 details = await stage(project, "panel_diagnostics")
-                self.assertIn(version("upload-labs-mcp"), details["title"])
-                self.assertEqual(
-                    details["doctor"], f"uvx upload-labs-mcp@{version('upload-labs-mcp')} doctor"
-                )
+                mod_info = project / "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
+                self.assertIn(json.loads(mod_info.read_text())["version_number"], details["title"])
+                self.assertEqual(details["doctor"], "Choose Prepare local client first.")
                 prefs_path = project / ROAMING / "Upload Labs/upload-labs-mcp.json"
                 self.assertEqual(Path(details["path"]).resolve(), prefs_path.resolve())
                 self.assertEqual(details["activity"], "Last request: none")

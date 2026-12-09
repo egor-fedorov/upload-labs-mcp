@@ -1,0 +1,35 @@
+name: Install the pinned Godot test editor
+description: Check the release digest and expose the editor on PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install Linux test engine
+      if: runner.os == 'Linux'
+      shell: bash
+      env:
+        GODOT_VERSION: 4.7.2-stable
+        GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
+      run: |
+        binary="Godot_v${GODOT_VERSION}_linux.x86_64"
+        releases="https://github.com/godotengine/godot-builds/releases/download"
+        curl --fail --location --retry 3 "$releases/$GODOT_VERSION/$binary.zip" -o "$RUNNER_TEMP/godot.zip"
+        echo "$GODOT_SHA256  $RUNNER_TEMP/godot.zip" | sha256sum --check
+        unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+        install -Dm755 "$RUNNER_TEMP/$binary" "$RUNNER_TEMP/bin/godot"
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+    - name: Install Windows test engine
+      if: runner.os == 'Windows'
+      shell: pwsh
+      env:
+        GODOT_VERSION: 4.7.2-stable
+        WINDOWS_GODOT_SHA256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
+      run: |
+        $base = "Godot_v${env:GODOT_VERSION}_win64"
+        $archive = Join-Path $env:RUNNER_TEMP godot.zip
+        $bin = Join-Path $env:RUNNER_TEMP godot-bin
+        Invoke-WebRequest "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION/$base.exe.zip" -OutFile $archive
+        if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:WINDOWS_GODOT_SHA256) { throw "Godot checksum mismatch" }
+        Expand-Archive $archive $bin
+        Rename-Item "$bin/$base.exe" godot.exe
+        Rename-Item "$bin/${base}_console.exe" godot_console.exe
+        $bin >> $env:GITHUB_PATH

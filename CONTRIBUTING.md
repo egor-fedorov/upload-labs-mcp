@@ -14,18 +14,18 @@ uv run --locked ty check
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-For dependency changes, update `pyproject.toml`, run `uv lock` and include the lockfile in the PR. The integration suite launches headless Godot on a disposable desktop and the Python server over stdio. Each test uses its own settings and archive directory.
+For dependency changes, update `pyproject.toml`, run `uv lock` and include the lockfile in the PR. The integration suite launches headless Godot on a disposable desktop and exercises embedded HTTP and native stdio alongside the Python reference server. Each test uses its own settings and archive directory.
 
-For an analytical change, include a small example with a known answer. A resource crossing the group boundary should identify the two physical ports. A compact snapshot can leave the resource unknown. New claims about game mechanics need a reproducible observation in the supported build. Game adapter and packaging changes also need a check against the built ZIP and wheel. [Analysis contract](docs/analysis.md) · [Game adapter](docs/game-adapter.md) · [Candidate verification](docs/rc-plan.md)
+For an analytical change, include a small example with a known answer. A resource crossing the group boundary should identify the two physical ports. A compact snapshot can leave the resource unknown. New claims about game mechanics need a reproducible observation in the supported build. Game adapter and packaging changes also need a check against the built Workshop ZIP and its packaged native clients. [Analysis contract](docs/analysis.md) · [Game adapter](docs/game-adapter.md) · [Candidate verification](docs/rc-0.2.0.md)
 
 ## Contribute a skill
 
 Choose a player question that requires several tool calls or a non-obvious interpretation. Add an English `SKILL.md` under `src/upload_labs_mcp/skills/<name>/`. Use a lowercase, hyphenated name matching the directory and a frontmatter description that explains when to use it. Describe how to select the scope, obtain evidence, and handle an incomplete result. Keep node and archive IDs in examples as inputs the assistant obtains at runtime.
 
-Exercise the workflow against a small desktop or archived snapshot. Include the player's question, the expected answer and the evidence in the PR. Verify that the installed wheel lists the skill and serves the expected file bytes. [Bundled skills](src/upload_labs_mcp/skills)
+Exercise the workflow against a small desktop or archived snapshot. Include the player's question, the expected answer and the evidence in the PR. Run `uv run python scripts/generate_native_contract.py` and verify that both native transports list the skill and serve its exact bytes. [Bundled skills](src/upload_labs_mcp/skills)
 
 ## Submit a change
 
-Open a pull request against `main` with an English Conventional Commit subject, such as `feat(analysis): summarize resource connections`. Describe the player-visible outcome and report which checks you ran. Add player-visible changes to `Unreleased` in the changelog. Maintainers group changes into releases and verify the packaged pair before tagging.
+Open a pull request against `main` with an English Conventional Commit subject, such as `feat(analysis): summarize resource connections`. Describe the player-visible outcome and report which checks you ran. Add player-visible changes to `Unreleased` in the changelog. Maintainers group changes into releases and verify the Workshop ZIP before tagging.
 
 Issue forms set `bug` or `enhancement` and `needs triage`. During review, use `skills` for agent workflows, `compatibility` for version or runtime problems, and `documentation` for guide changes. Reserve `good first issue` for tasks with a clear starting point and a verifiable result.

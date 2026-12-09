@@ -1,0 +1,186 @@
+extends RefCounted
+## One MCP dispatcher for the embedded endpoint and the standalone stdio host.
+
+const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
+const Jobs := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/jobs.gd")
+const CATALOG := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.json"
+const MODERN := "2026-07-28"
+const VERSIONS := [MODERN, "2025-11-25", "2025-06-18", "2025-03-26"]
+const CAPS := {"tools": {}, "resources": {}, "prompts": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}
+const VERSION := "0.2.0"
+const LEGACY := ["get_status", "get_graph", "get_node", "get_graph_page", "list_groups"]
+const SKILL_FOR_PROMPT := {"compare_rebuild": "upload-labs-compare-rebuild",
+	"investigate_idle": "upload-labs-investigate-idle", "inspect_resources": "upload-labs-trace-resources"}
+var catalog: Dictionary
+var tools := {}
+var service: RefCounted
+var live: Callable
+var jobs := Jobs.new()
+
+func configure(analytics: RefCounted, reader: Callable) -> void:
+	service = analytics
+	live = reader
+	catalog = JSON.parse_string(FileAccess.get_file_as_string(CATALOG))
+	for tool in catalog.tools:
+		tools[tool.name] = tool
+
+static func failure(id: Variant, code: int, message: String, data: Dictionary = {}) -> Dictionary:
+	var error := {"code": code, "message": message}
+	if not data.is_empty():
+		error.data = data
+	return {"jsonrpc": "2.0", "id": id, "error": error}
+
+static func domain(code: String, hint: String, stage: String = "bridge") -> Dictionary:
+	return {"error": {"code": code, "stage": stage, "hint": hint.left(700),
+		"retryable": code in ["timeout", "scene_loading", "not_listening", "capture_busy"]}}
+
+static func complete(id: Variant, payload: Dictionary, modern: bool, public_data := false) -> Dictionary:
+	if modern:
+		payload.merge({"resultType": "complete", "ttlMs": 0, "cacheScope": "public" if public_data else "private"})
+	return {"jsonrpc": "2.0", "id": id, "result": payload}
+
+func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
+	if not msg is Dictionary or msg.get("jsonrpc") != "2.0" or not msg.get("method") is String:
+		return failure(null, -32600, "Expected one JSON-RPC request.")
+	var id = msg.get("id")
+	if msg.has("id") and not (id is int or id is String):
+		return failure(null, -32600, "Invalid request ID.")
+	var p = msg.get("params", {})
+	if not p is Dictionary or not p.get("_meta", {}) is Dictionary:
+		return failure(id, -32602, "Expected a params object.")
+	var meta: Dictionary = p.get("_meta", {})
+	var revision = meta.get("io.modelcontextprotocol/protocolVersion")
+	if revision != null and revision not in VERSIONS:
+		return failure(id, -32022, "Unsupported protocol version.", {"requested": str(revision), "supported": VERSIONS})
+	var modern: bool = revision == MODERN
+	if modern and (not meta.get("io.modelcontextprotocol/clientInfo") is Dictionary or not meta.get("io.modelcontextprotocol/clientCapabilities") is Dictionary):
+		return failure(id, -32602, "Missing MCP client metadata.")
+	var method: String = msg.method
+	if not msg.has("id"):
+		if method == "notifications/cancelled" and p.has("requestId"):
+			service.cancel_request(owner, p.requestId)
+		return {}
+	match method:
+		"server/discover":
+			return complete(id, {"supportedVersions": VERSIONS, "capabilities": CAPS}, modern, true)
+		"initialize":
+			if not p.get("protocolVersion") is String or not p.get("clientInfo") is Dictionary or not p.get("capabilities") is Dictionary:
+				return failure(id, -32602, "Invalid initialization parameters.")
+			return complete(id, {"protocolVersion": p.protocolVersion if p.protocolVersion in VERSIONS.slice(1) else "2025-11-25",
+				"capabilities": CAPS, "serverInfo": {"name": "Upload Labs", "version": VERSION}}, false)
+		"ping":
+			return complete(id, {}, modern)
+		"tools/list", "prompts/list", "resources/list", "resources/templates/list", "skills/list":
+			if p.get("cursor") != null:
+				return failure(id, -32602, "Unknown catalog cursor.")
+			var key := method.get_slice("/", 0) if method != "resources/templates/list" else "resourceTemplates"
+			return complete(id, {key: catalog[key]}, modern, true)
+		"skills/get":
+			for entry in catalog.skills:
+				if entry.uri == p.get("uri"):
+					return complete(id, {"skill": entry}, modern, true)
+			return failure(id, -32602, "Unknown packaged skill.")
+		"prompts/get":
+			var name_ = p.get("name")
+			if not name_ is String or not SKILL_FOR_PROMPT.has(name_):
+				return failure(id, -32602, "Unknown prompt.")
+			var argument := "node_id" if name_ == "investigate_idle" else "category"
+			var args = p.get("arguments", {})
+			if not args is Dictionary or args.size() != 1 or not args.get(argument) is String:
+				return failure(id, -32602, "Expected a selection for " + argument + ".")
+			var body: String = catalog.instructions[SKILL_FOR_PROMPT[name_]] + "\n\nPlayer selection: " + JSON.stringify(args)
+			return complete(id, {"messages": [{"role": "user", "content": {"type": "text", "text": body}}]}, modern)
+		"resources/read":
+			return await _read_resource(id, p.get("uri"), modern)
+		"tools/call":
+			var name_ = p.get("name")
+			var args = p.get("arguments", {})
+			if not name_ is String or not tools.has(name_):
+				return failure(id, -32602, "Unknown tool.")
+			if not args is Dictionary or not Schema.accepts(args, tools[name_].inputSchema):
+				return complete(id, _tool_result(domain("bad_request", "Arguments do not match the tool schema.", "input")), modern)
+			var token = meta.get("progressToken")
+			var report: bool = progress.is_valid() and (token is int or token is String) and name_ == "snapshot" and args.get("action", "capture") == "capture"
+			if report:
+				progress.call(token, 0, "Waiting for a simulation tick")
+			var value: Dictionary
+			if name_ in LEGACY:
+				value = await _legacy(name_, args)
+			else:
+				value = await service.call_tool(name_, args, owner, id, tools[name_].outputSchema)
+			if report and not value.has("error"):
+				progress.call(token, 1, "Snapshot captured")
+			var formatter := _validated.bind(value, tools[name_].outputSchema) if name_ in LEGACY else _tool_result.bind(value)
+			var result = await jobs.run(formatter)
+			if result == null:
+				result = _tool_result(domain("capture_busy", "The output worker is busy. Retry the request.", "output"))
+			return complete(id, result, modern)
+	return failure(id, -32601, "Method not found.")
+
+func _read_resource(id: Variant, uri: Variant, modern: bool) -> Dictionary:
+	if not uri is String:
+		return failure(id, -32602, "Expected a resource URI.")
+	var text_: String
+	var mime: String
+	if catalog.text.has(uri):
+		text_ = catalog.text[uri]
+		mime = "text/markdown" if uri.begins_with("skill://") else "text/plain"
+	elif uri.begins_with("upload-labs://catalog/"):
+		var resource_id: String = uri.trim_prefix("upload-labs://catalog/").uri_decode()
+		if resource_id.is_empty() or resource_id.contains("/") or resource_id.length() > 256:
+			return failure(id, -32602, "Invalid resource identifier.")
+		var raw: Dictionary = await live.call("get_resource_info", {"resource_id": resource_id})
+		if raw.has("error"):
+			return failure(id, -32002, str(raw.error.get("message", "Resource unavailable.")), raw.error)
+		text_ = JSON.stringify(raw.result, "", false, true)
+		mime = "application/json"
+	else:
+		return failure(id, -32002, "Unknown resource.")
+	return complete(id, {"contents": [{"uri": uri, "mimeType": mime, "text": text_}]}, modern, catalog.text.has(uri))
+
+func _legacy(name_: String, args: Dictionary) -> Dictionary:
+	var params := {}
+	for key in args:
+		if args[key] != null:
+			params[key] = args[key]
+	var method := name_
+	if method == "get_graph":
+		var detailed: bool = params.get("include_ports", false)
+		params.erase("include_ports")
+		if detailed or params.get("include_neighbors", false) or params.has("categories") or params.has("group_ids"):
+			method = "get_detailed_graph" if detailed else "get_filtered_graph"
+	var raw: Dictionary = await live.call(method, params)
+	if raw.has("error"):
+		var err: Dictionary = raw.error
+		if name_ == "get_status" and err.code in ["not_listening", "disabled", "game_not_found", "settings_missing"]:
+			raw = {"result": {"status": "offline", "game_version": null, "reason": err.code}}
+		else:
+			return domain(err.code, err.get("message", str(err.code)), err.get("stage", "bridge"))
+	if not raw.get("result") is Dictionary:
+		return domain("invalid_result", "The game returned an invalid object.", "output")
+	var data: Dictionary = raw.result
+	if name_ == "get_status":
+		data = data.duplicate()
+		data.server_version = VERSION
+		data.merge({"mod_version": null, "supports_snapshots": null if data.get("status") == "offline" else false,
+			"supports_graph_filters": null if data.get("status") == "offline" else false,
+			"supports_graph_pages": null if data.get("status") == "offline" else false,
+			"supports_graph_ports": null if data.get("status") == "offline" else false})
+	return data
+
+static func _validated(value: Dictionary, schema: Dictionary) -> Dictionary:
+	if not Schema.accepts(value, schema):
+		return _tool_result(domain("invalid_result", "The result did not match the tool contract.", "output"))
+	return _tool_result(value)
+
+static func _tool_result(value: Dictionary) -> Dictionary:
+	return {"isError": value.has("error"), "structuredContent": value,
+		"content": [{"type": "text", "text": JSON.stringify(value, "", false, true)}]}
+
+func pump() -> void:
+	service.pump()
+	jobs.pump()
+
+func close() -> void:
+	service.close()
+	jobs.close()

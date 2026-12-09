@@ -1,34 +1,76 @@
 extends VBoxContainer
 
+const Installer := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/client_installer.gd")
+
+var client := Installer.new()
+var installing: Thread
+var endpoint := ""
+
 
 func configure(version: String, settings_file: String) -> void:
 	$Title.text = "MCP Server  v%s" % version
-	var doctor: Button = $CopyRow/Doctor
-	doctor.tooltip_text = "uvx upload-labs-mcp@%s doctor" % version
-	doctor.pressed.connect(func(): _copy(doctor.tooltip_text, "Doctor command copied."))
+	var host_path := Installer.host_path(ProjectSettings.globalize_path(settings_file))
 	var path_button: Button = $CopyRow/SettingsPath
-	var game_path := ProjectSettings.globalize_path(settings_file).replace("\\", "/")
-	var prefix := OS.get_environment("STEAM_COMPAT_DATA_PATH").replace("\\", "/")
-	var host_path := settings_path(game_path, prefix)
 	path_button.tooltip_text = host_path
-	if OS.get_name() == "Windows" and host_path == game_path and (not prefix.is_empty() or OS.has_environment("WINEPREFIX")):
-		path_button.text = "Copy in-game settings path"
 	path_button.pressed.connect(func(): _copy(host_path, "Settings path copied."))
+	var problem := client.configure(version, settings_file)
+	$ClientRow/Prepare.disabled = not problem.is_empty()
+	$ClientRow/Prepare.tooltip_text = problem
+	$ClientRow/Prepare.pressed.connect(_prepare)
+	$ClientRow/Config.pressed.connect(func(): _copy(JSON.stringify({"mcpServers": {"upload_labs": client.configuration()}}, "  "), "Local client configuration copied."))
+	$CopyRow/Doctor.pressed.connect(func(): _copy(client.doctor_command(), "Doctor command copied."))
+	$CopyRow/URL.pressed.connect(func(): _copy(endpoint + "?client=" + Crypto.new().generate_random_bytes(16).hex_encode(), "MCP URL copied for this client."))
+	_client_buttons(problem.is_empty() and client.installed())
 	visibility_changed.connect(_refresh_timer)
 	_refresh_timer()
+	set_process(false)
 
 
 static func settings_path(game_path: String, compatdata: String) -> String:
-	# Proton's Z: drive exposes the Linux filesystem. Compare the existing parent
-	# directories so the path also works before the first settings file is saved.
-	if OS.get_name() == "Windows" and game_path.to_lower().begins_with("c:/"):
-		var prefix := compatdata.trim_prefix("Z:").trim_prefix("z:")
-		if prefix.begins_with("/"):
-			var host := prefix.path_join("pfx/drive_c").path_join(game_path.substr(3))
-			var directory := DirAccess.open(game_path.get_base_dir())
-			if directory != null and directory.is_equivalent(game_path.get_base_dir(), "Z:" + host.get_base_dir()):
-				return host
-	return game_path
+	return Installer.settings_path(game_path, compatdata)
+
+
+func show_endpoint(port: int) -> void:
+	endpoint = "http://127.0.0.1:%d/mcp" % port
+	$Endpoint.text = endpoint
+	$CopyRow/URL.tooltip_text = "Copy a local URL with a separate workspace for this client."
+
+
+func _client_buttons(ready: bool) -> void:
+	$ClientRow/Config.disabled = not ready
+	$CopyRow/Doctor.disabled = not ready
+	$CopyRow/Doctor.tooltip_text = client.doctor_command() if ready else "Choose Prepare local client first."
+
+
+func _prepare() -> void:
+	if installing != null:
+		return
+	$ClientRow/Prepare.disabled = true
+	_client_buttons(false)
+	_feedback("Verifying and preparing the local client…")
+	installing = Thread.new()
+	if installing.start(client.prepare) != OK:
+		installing = null
+		$ClientRow/Prepare.disabled = false
+		_feedback("Could not start preparation. Try again.")
+		return
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	if installing == null or installing.is_alive():
+		return
+	var error: String = installing.wait_to_finish()
+	installing = null
+	set_process(false)
+	$ClientRow/Prepare.disabled = false
+	_client_buttons(error.is_empty())
+	_feedback("Local client ready. Copy its configuration or doctor command." if error.is_empty() else error)
+
+
+func _exit_tree() -> void:
+	if installing != null:
+		installing.wait_to_finish()
 
 
 func show_activity(last_request_ms: int) -> void:
@@ -47,10 +89,14 @@ func _refresh_timer() -> void:
 		$Feedback.hide()
 
 
+func _feedback(message: String) -> void:
+	$Feedback.text = message
+	$Feedback.show()
+
+
 func _copy(value: String, confirmation: String) -> void:
 	if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
 		DisplayServer.clipboard_set(value)
-		$Feedback.text = confirmation
+		_feedback(confirmation)
 	else:
-		$Feedback.text = "Clipboard unavailable. %s" % value
-	$Feedback.show()
+		_feedback("Clipboard unavailable. %s" % value)

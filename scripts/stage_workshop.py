@@ -1,39 +1,32 @@
 """Prepare the verified release ZIP and SteamCMD update file for our existing Workshop item."""
 
 import argparse
-import hashlib
 import json
 import shutil
-import tomllib
-from email.parser import BytesParser
 from pathlib import Path
 from zipfile import ZipFile
 
-from build_mod import MOD, ROOT
+from build_mod import MOD, ROOT, digest
 from check_pypi_wheel import check_checksum, reviewed_artifacts
 
 ITEM_ID = "3852842754"
 
 
-def stage(pair: Path, destination: Path, public: bool = False) -> Path:
-    version = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]["version"]
-    mod = pair / (MOD.name + ".zip")
-    wheel = pair / f"upload_labs_mcp-{version}-py3-none-any.whl"
-    digests = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (mod, wheel)}
-    sums = "".join(f"{digest}  {name}\n" for name, digest in digests.items())
-    if sums != (pair / "SHA256SUMS").read_text():
-        raise ValueError("The package hashes differ from the release checksum file.")
+def stage(release: Path, destination: Path, public: bool = False) -> Path:
+    version = json.loads((ROOT / MOD / "manifest.json").read_text(encoding="utf-8"))["version_number"]
+    mod = release / (MOD.name + ".zip")
+    checksum = digest(mod)
+    sums = f"{checksum}  {mod.name}\n"
+    if sums != (release / "SHA256SUMS").read_text(encoding="ascii"):
+        raise ValueError("The Workshop ZIP differs from the release checksum file.")
     if public:
         reviewed = reviewed_artifacts(ROOT / "docs/rc-plan.md")
-        for name, digest in digests.items():
-            check_checksum(reviewed, name, digest, "Reviewed release artifacts")
+        check_checksum(reviewed, mod.name, checksum, "Reviewed release artifacts")
     with ZipFile(mod) as archive:
         manifest = json.loads(archive.read(f"{MOD.as_posix()}/manifest.json"))
-    with ZipFile(wheel) as archive:
-        (metadata,) = [p for p in archive.namelist() if p.endswith(".dist-info/METADATA")]
-        wheel_version = BytesParser().parsebytes(archive.read(metadata))["Version"]
-    if version != manifest["version_number"] or version != wheel_version:
-        raise ValueError("The release, wheel and mod versions must match.")
+        bundle = json.loads(archive.read(f"{MOD.as_posix()}/companion/bundle.json"))
+        if version != manifest["version_number"] or version != bundle["version"]:
+            raise ValueError("The release, helper and mod versions must match.")
     content = destination.resolve() / "content"
     content.mkdir(parents=True, exist_ok=True)
     if any(p.name != mod.name or not p.is_file() or p.is_symlink() for p in content.iterdir()):
@@ -65,8 +58,8 @@ def stage(pair: Path, destination: Path, public: bool = False) -> Path:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pair", type=Path, required=True)
+    parser.add_argument("--release", "--pair", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--public", action="store_true", help="Prepare a public update to the existing item.")
     options = parser.parse_args()
-    print(stage(options.pair, options.out, options.public))
+    print(stage(options.release, options.out, options.public))

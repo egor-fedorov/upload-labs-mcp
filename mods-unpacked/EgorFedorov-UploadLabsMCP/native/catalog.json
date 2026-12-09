@@ -1,0 +1,4653 @@
+{
+  "instructions": {
+    "upload-labs-compare-rebuild": "Before the rebuild, capture a detailed `snapshot` for the requested subsystem with immediate neighbors. Keep its snapshot ID. When the player wants a persistent baseline, use `snapshot(action=\"save\", snapshot_id=…, name=…)` and report its archive ID.\n\nAfter a client restart, find the baseline with `list_archives(query=…)`. Several archives can share a name. Use the archive ID or capture time to identify the intended entry, then use `snapshot(action=\"open\", archive_id=…)` to get a new process-local snapshot ID.\n\nOnce the player finishes rebuilding, call `compare_snapshots(before=…)`. This samples the original scope again at the normal frame budget. For two retained or imported snapshots, supply both IDs. A comparison requires compatible captures from the same game session and desktop generation. On a stale session, report the mismatch and offer to establish a fresh baseline.\n\nFollow result cursors. Summarize changed connections, nodes and settings separately from numerical changes. For a finding that disappeared, check whether the input condition resolved or whether its evidence became unavailable.",
+    "upload-labs-investigate-idle": "Resolve the node ID on the player's current desktop. Capture `scope={\"node_ids\":[id],\"radius\":1,\"include_neighbors\":true}`. Use `diagnose(snapshot_id=…)` to find evidence for a pause or an unmet stock recipe input. Quote the observed amount, requirement and unit from the affected port. An unconnected input can be optional.\n\nFor a question about persistence, start `observe(action=\"start\", scope=…, interval_seconds=2, duration_seconds=60, max_samples=30)`, adjusting the window to the player's question. Keep the watch ID in the same MCP session. Read it with `observe(action=\"read\", watch_id=…)` and retrieve the findings with `diagnose(watch_id=…)`. Stop the watch if the player ends the investigation early.\n\nReport the observation interval, successful samples, missed samples and counts of observed idle, running and paused states. Explain any unobserved intervals and identify a check the player can perform on the suspected node.",
+    "upload-labs-trace-resources": "Resolve a live category or a player-created group with `list_groups()`. Capture its scope once with `snapshot`, keeping detailed ports and setting `include_neighbors` to true for external names. If the player supplied an archive, open it and use its snapshot ID throughout.\n\n1. Call `query_graph(mode=\"resources\", snapshot_id=…)` to see which resources occur on the selected ports and connections.\n2. Pass the chosen resource ID to the same query to get the matching endpoints. Group the wires by incoming, internal and outgoing direction. Identify suppliers and consumers by node and port. Include disconnected resource ports when they explain a gap.\n3. For an upstream or downstream question, use `query_graph(mode=\"trace\", snapshot_id=…, node_id=…, resource=…, direction=…)`. Report where the trace reaches an external boundary or an unverified route within a node.\n\nContinue pages with their cursor. Report coverage limits and conflicting resource labels. A physical wire establishes connectivity. An eligible target can accept a transfer. Measured flow requires observations over time and a verified measurement for that resource."
+  },
+  "prompts": [
+    {
+      "arguments": [
+        {
+          "name": "category",
+          "required": true
+        }
+      ],
+      "description": "Record a baseline and verify the effect of a player rebuild.",
+      "name": "compare_rebuild"
+    },
+    {
+      "arguments": [
+        {
+          "name": "node_id",
+          "required": true
+        }
+      ],
+      "description": "Observe a local chain and explain an idle node.",
+      "name": "investigate_idle"
+    },
+    {
+      "arguments": [
+        {
+          "name": "category",
+          "required": true
+        }
+      ],
+      "description": "Identify resources, suppliers and consumers in a category.",
+      "name": "inspect_resources"
+    }
+  ],
+  "resourceTemplates": [
+    {
+      "description": "Read one resource definition from the running game, including entries added by mods.",
+      "mimeType": "application/json",
+      "name": "resource_entry",
+      "uriTemplate": "upload-labs://catalog/{resource_id}"
+    }
+  ],
+  "resources": [
+    {
+      "description": "Capture an Upload Labs baseline before a player rebuild, find a saved baseline by name, and explain subsequent wiring and state changes.",
+      "mimeType": "text/markdown",
+      "name": "upload-labs-compare-rebuild",
+      "uri": "skill://upload-labs-compare-rebuild/SKILL.md"
+    },
+    {
+      "description": "Investigate an idle Upload Labs node and distinguish a sampled pause or input shortage from recurring idle time.",
+      "mimeType": "text/markdown",
+      "name": "upload-labs-investigate-idle",
+      "uri": "skill://upload-labs-investigate-idle/SKILL.md"
+    },
+    {
+      "description": "Identify the resources wired into, out of, or within an Upload Labs subsystem and trace a supplier or consumer.",
+      "mimeType": "text/markdown",
+      "name": "upload-labs-trace-resources",
+      "uri": "skill://upload-labs-trace-resources/SKILL.md"
+    },
+    {
+      "description": "Meaning and limits of port observations on the supported game build.",
+      "mimeType": "text/plain",
+      "name": "measurements",
+      "uri": "upload-labs://help/measurements"
+    }
+  ],
+  "skills": [
+    {
+      "frontmatter": {
+        "description": "Capture an Upload Labs baseline before a player rebuild, find a saved baseline by name, and explain subsequent wiring and state changes.",
+        "name": "upload-labs-compare-rebuild"
+      },
+      "resources": [
+        {
+          "digest": "sha256:e6b73d1dedfe5416627bac9ab34c7c8329ad810a4cb5d8ba56ac9acbf154bbe7",
+          "size": 1318,
+          "uri": "skill://upload-labs-compare-rebuild/SKILL.md"
+        }
+      ],
+      "uri": "skill://upload-labs-compare-rebuild/SKILL.md"
+    },
+    {
+      "frontmatter": {
+        "description": "Investigate an idle Upload Labs node and distinguish a sampled pause or input shortage from recurring idle time.",
+        "name": "upload-labs-investigate-idle"
+      },
+      "resources": [
+        {
+          "digest": "sha256:03a082581b48c3b201e4677bd6d9f172f4ea8d8b6448d1ac4b7aa5955b7ed9e6",
+          "size": 1116,
+          "uri": "skill://upload-labs-investigate-idle/SKILL.md"
+        }
+      ],
+      "uri": "skill://upload-labs-investigate-idle/SKILL.md"
+    },
+    {
+      "frontmatter": {
+        "description": "Identify the resources wired into, out of, or within an Upload Labs subsystem and trace a supplier or consumer.",
+        "name": "upload-labs-trace-resources"
+      },
+      "resources": [
+        {
+          "digest": "sha256:71f24dd5a9f37a63c3e767244ef67395b3f57ccfc1a44266a57bfc16234cbf2c",
+          "size": 1314,
+          "uri": "skill://upload-labs-trace-resources/SKILL.md"
+        }
+      ],
+      "uri": "skill://upload-labs-trace-resources/SKILL.md"
+    }
+  ],
+  "text": {
+    "skill://upload-labs-compare-rebuild/SKILL.md": "---\nname: upload-labs-compare-rebuild\ndescription: Capture an Upload Labs baseline before a player rebuild, find a saved baseline by name, and explain subsequent wiring and state changes.\n---\n\nBefore the rebuild, capture a detailed `snapshot` for the requested subsystem with immediate neighbors. Keep its snapshot ID. When the player wants a persistent baseline, use `snapshot(action=\"save\", snapshot_id=…, name=…)` and report its archive ID.\n\nAfter a client restart, find the baseline with `list_archives(query=…)`. Several archives can share a name. Use the archive ID or capture time to identify the intended entry, then use `snapshot(action=\"open\", archive_id=…)` to get a new process-local snapshot ID.\n\nOnce the player finishes rebuilding, call `compare_snapshots(before=…)`. This samples the original scope again at the normal frame budget. For two retained or imported snapshots, supply both IDs. A comparison requires compatible captures from the same game session and desktop generation. On a stale session, report the mismatch and offer to establish a fresh baseline.\n\nFollow result cursors. Summarize changed connections, nodes and settings separately from numerical changes. For a finding that disappeared, check whether the input condition resolved or whether its evidence became unavailable.\n",
+    "skill://upload-labs-investigate-idle/SKILL.md": "---\nname: upload-labs-investigate-idle\ndescription: Investigate an idle Upload Labs node and distinguish a sampled pause or input shortage from recurring idle time.\n---\n\nResolve the node ID on the player's current desktop. Capture `scope={\"node_ids\":[id],\"radius\":1,\"include_neighbors\":true}`. Use `diagnose(snapshot_id=…)` to find evidence for a pause or an unmet stock recipe input. Quote the observed amount, requirement and unit from the affected port. An unconnected input can be optional.\n\nFor a question about persistence, start `observe(action=\"start\", scope=…, interval_seconds=2, duration_seconds=60, max_samples=30)`, adjusting the window to the player's question. Keep the watch ID in the same MCP session. Read it with `observe(action=\"read\", watch_id=…)` and retrieve the findings with `diagnose(watch_id=…)`. Stop the watch if the player ends the investigation early.\n\nReport the observation interval, successful samples, missed samples and counts of observed idle, running and paused states. Explain any unobserved intervals and identify a check the player can perform on the suspected node.\n",
+    "skill://upload-labs-trace-resources/SKILL.md": "---\nname: upload-labs-trace-resources\ndescription: Identify the resources wired into, out of, or within an Upload Labs subsystem and trace a supplier or consumer.\n---\n\nResolve a live category or a player-created group with `list_groups()`. Capture its scope once with `snapshot`, keeping detailed ports and setting `include_neighbors` to true for external names. If the player supplied an archive, open it and use its snapshot ID throughout.\n\n1. Call `query_graph(mode=\"resources\", snapshot_id=…)` to see which resources occur on the selected ports and connections.\n2. Pass the chosen resource ID to the same query to get the matching endpoints. Group the wires by incoming, internal and outgoing direction. Identify suppliers and consumers by node and port. Include disconnected resource ports when they explain a gap.\n3. For an upstream or downstream question, use `query_graph(mode=\"trace\", snapshot_id=…, node_id=…, resource=…, direction=…)`. Report where the trace reaches an external boundary or an unverified route within a node.\n\nContinue pages with their cursor. Report coverage limits and conflicting resource labels. A physical wire establishes connectivity. An eligible target can accept a transfer. Measured flow requires observations over time and a verified measurement for that resource.\n",
+    "upload-labs://help/measurements": "count can denote stock, power or progress. On a stock Process.resources input, required is the portion size. For hacker experience it is a level threshold. production can be nominal. Zero is measured. Read metrics.state and unit before using a value. A physical output can have inactive recipients. Compare observations within one desktop generation and use watch coverage."
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Report availability, offline reason, component versions and graph capabilities.",
+      "inputSchema": {
+        "properties": {},
+        "title": "get_statusArguments",
+        "type": "object"
+      },
+      "name": "get_status",
+      "outputSchema": {
+        "$defs": {
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Fault": {
+            "additionalProperties": true,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/ErrorInfo"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Fault",
+            "type": "object"
+          },
+          "Status": {
+            "additionalProperties": true,
+            "properties": {
+              "adapter_message": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Adapter Message"
+              },
+              "expected_game_version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Expected Game Version"
+              },
+              "game_version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Game Version"
+              },
+              "mod_version": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Mod Version"
+              },
+              "status": {
+                "enum": [
+                  "offline",
+                  "loading",
+                  "ready"
+                ],
+                "title": "Status",
+                "type": "string"
+              },
+              "supports_snapshots": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Supports Snapshots"
+              }
+            },
+            "required": [
+              "status",
+              "game_version"
+            ],
+            "title": "Status",
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Status"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Status]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Discover category IDs with live node counts and player Node Group IDs and names.",
+      "inputSchema": {
+        "properties": {},
+        "title": "list_groupsArguments",
+        "type": "object"
+      },
+      "name": "list_groups",
+      "outputSchema": {
+        "$defs": {
+          "Count": {
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "node_count": {
+                "minimum": 0,
+                "title": "Node Count",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "id",
+              "node_count"
+            ],
+            "title": "Count",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Fault": {
+            "additionalProperties": true,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/ErrorInfo"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Fault",
+            "type": "object"
+          },
+          "Group": {
+            "additionalProperties": true,
+            "properties": {
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "title": "Group",
+            "type": "object"
+          },
+          "Groups": {
+            "additionalProperties": true,
+            "properties": {
+              "categories": {
+                "items": {
+                  "$ref": "#/$defs/Count"
+                },
+                "title": "Categories",
+                "type": "array"
+              },
+              "node_groups": {
+                "items": {
+                  "$ref": "#/$defs/Group"
+                },
+                "title": "Node Groups",
+                "type": "array"
+              }
+            },
+            "required": [
+              "categories",
+              "node_groups"
+            ],
+            "title": "Groups",
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Groups"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Groups]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read nodes and directed port connections for a category or player group.\n\nFor a subsystem, pass categories such as [\"hacking\"]. Discover IDs with list_groups.\nEach list selects a union. Passing both selects the intersection. To see incoming\nand outgoing cross-group connections, enable include_neighbors. external_node_ids\nidentifies those extra nodes. This option requires a selector. Call get_graph()\nfor the whole desktop. For a large selection, use get_graph_page.\n\nSet include_ports=True with a selector to read pause state, port resources,\nsource/targets and count/production/required for all selected nodes in one\nsnapshot. External neighbors stay summaries. A null measurement is unavailable.\n",
+      "inputSchema": {
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Categories"
+          },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group Ids"
+          },
+          "include_neighbors": {
+            "default": false,
+            "title": "Include Neighbors",
+            "type": "boolean"
+          },
+          "include_ports": {
+            "default": false,
+            "title": "Include Ports",
+            "type": "boolean"
+          }
+        },
+        "title": "get_graphArguments",
+        "type": "object"
+      },
+      "name": "get_graph",
+      "outputSchema": {
+        "$defs": {
+          "Connection": {
+            "additionalProperties": true,
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/Endpoint"
+              },
+              "to": {
+                "$ref": "#/$defs/Endpoint"
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ],
+            "title": "Connection",
+            "type": "object"
+          },
+          "Endpoint": {
+            "additionalProperties": true,
+            "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "port_id": {
+                "title": "Port Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "node_id",
+              "port_id"
+            ],
+            "title": "Endpoint",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Fault": {
+            "additionalProperties": true,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/ErrorInfo"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Fault",
+            "type": "object"
+          },
+          "Graph": {
+            "additionalProperties": true,
+            "properties": {
+              "connections": {
+                "items": {
+                  "$ref": "#/$defs/Connection"
+                },
+                "title": "Connections",
+                "type": "array"
+              },
+              "external_node_ids": {
+                "default": [],
+                "items": {
+                  "type": "string"
+                },
+                "title": "External Node Ids",
+                "type": "array"
+              },
+              "nodes": {
+                "items": {
+                  "$ref": "#/$defs/Node"
+                },
+                "title": "Nodes",
+                "type": "array"
+              }
+            },
+            "required": [
+              "nodes",
+              "connections"
+            ],
+            "title": "Graph",
+            "type": "object"
+          },
+          "Metric": {
+            "additionalProperties": true,
+            "properties": {
+              "exact": {
+                "anyOf": [
+                  {
+                    "pattern": "^-?[0-9]{1,20}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exact"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Kind"
+              },
+              "state": {
+                "enum": [
+                  "observed",
+                  "unavailable",
+                  "unsupported",
+                  "non_finite",
+                  "exact_integer"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unit"
+              }
+            },
+            "required": [
+              "state",
+              "unit"
+            ],
+            "title": "Metric",
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": true,
+            "properties": {
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Category"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "paused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Paused"
+              },
+              "ports": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Port"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ports"
+              },
+              "settings": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "default": {},
+                "title": "Settings",
+                "type": "object"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "upgrade": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Upgrade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type"
+            ],
+            "title": "Node",
+            "type": "object"
+          },
+          "Port": {
+            "additionalProperties": true,
+            "properties": {
+              "active_targets": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Active Targets",
+                "type": "array"
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Count"
+              },
+              "direction": {
+                "title": "Direction",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "metrics": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "default": {},
+                "title": "Metrics",
+                "type": "object"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "production": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Production"
+              },
+              "required": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Required"
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resource"
+              },
+              "role": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Role"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Endpoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "targets": {
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Targets",
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "direction",
+              "resource",
+              "source",
+              "targets",
+              "count",
+              "production",
+              "required"
+            ],
+            "title": "Port",
+            "type": "object"
+          },
+          "Upgrade": {
+            "additionalProperties": true,
+            "properties": {
+              "action": {
+                "title": "Action",
+                "type": "string"
+              },
+              "affordable": {
+                "title": "Affordable",
+                "type": "boolean"
+              },
+              "basis": {
+                "title": "Basis",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Cost"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "current_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Current Base Speed"
+              },
+              "level": {
+                "title": "Level",
+                "type": "integer"
+              },
+              "max_level": {
+                "title": "Max Level",
+                "type": "integer"
+              },
+              "next_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Next Base Speed"
+              },
+              "next_level": {
+                "title": "Next Level",
+                "type": "integer"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "basis",
+              "level",
+              "next_level",
+              "max_level",
+              "cost",
+              "currency",
+              "affordable",
+              "unit",
+              "current_base_speed",
+              "next_base_speed"
+            ],
+            "title": "Upgrade",
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Graph"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Graph]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a large graph in bounded pages of node, port and link records.\n\nStart with any get_graph filters, or no filters for all nodes. Membership is\nfixed at the start. Each node and its links are sampled when visited. A\nconnection points from an output to an input. A port_target records an\noutgoing link outside a selection when external neighbors are omitted.\nContinue with the returned next_cursor alone. Stop when it is null.\nCursors expire after two idle minutes or a desktop change.\n",
+      "inputSchema": {
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Categories"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group Ids"
+          },
+          "include_neighbors": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Neighbors"
+          },
+          "include_ports": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Ports"
+          }
+        },
+        "title": "get_graph_pageArguments",
+        "type": "object"
+      },
+      "name": "get_graph_page",
+      "outputSchema": {
+        "$defs": {
+          "EdgeRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "from": {
+                "$ref": "#/$defs/Endpoint"
+              },
+              "kind": {
+                "enum": [
+                  "connection",
+                  "port_target"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/$defs/Endpoint"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "kind"
+            ],
+            "title": "EdgeRecord",
+            "type": "object"
+          },
+          "Endpoint": {
+            "additionalProperties": true,
+            "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "port_id": {
+                "title": "Port Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "node_id",
+              "port_id"
+            ],
+            "title": "Endpoint",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Fault": {
+            "additionalProperties": true,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/ErrorInfo"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Fault",
+            "type": "object"
+          },
+          "Metric": {
+            "additionalProperties": true,
+            "properties": {
+              "exact": {
+                "anyOf": [
+                  {
+                    "pattern": "^-?[0-9]{1,20}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exact"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Kind"
+              },
+              "state": {
+                "enum": [
+                  "observed",
+                  "unavailable",
+                  "unsupported",
+                  "non_finite",
+                  "exact_integer"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unit"
+              }
+            },
+            "required": [
+              "state",
+              "unit"
+            ],
+            "title": "Metric",
+            "type": "object"
+          },
+          "NodeRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Category"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "node",
+                  "external_node"
+                ],
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "paused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Paused"
+              },
+              "ports": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Port"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ports"
+              },
+              "settings": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "default": {},
+                "title": "Settings",
+                "type": "object"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "upgrade": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Upgrade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type",
+              "kind"
+            ],
+            "title": "NodeRecord",
+            "type": "object"
+          },
+          "Page": {
+            "additionalProperties": true,
+            "properties": {
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "connection": "#/$defs/EdgeRecord",
+                      "external_node": "#/$defs/NodeRecord",
+                      "node": "#/$defs/NodeRecord",
+                      "port": "#/$defs/PortRecord",
+                      "port_target": "#/$defs/EdgeRecord"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/NodeRecord"
+                    },
+                    {
+                      "$ref": "#/$defs/PortRecord"
+                    },
+                    {
+                      "$ref": "#/$defs/EdgeRecord"
+                    }
+                  ]
+                },
+                "title": "Records",
+                "type": "array"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor"
+            ],
+            "title": "Page",
+            "type": "object"
+          },
+          "Port": {
+            "additionalProperties": true,
+            "properties": {
+              "active_targets": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Active Targets",
+                "type": "array"
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Count"
+              },
+              "direction": {
+                "title": "Direction",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "metrics": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "default": {},
+                "title": "Metrics",
+                "type": "object"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "production": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Production"
+              },
+              "required": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Required"
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resource"
+              },
+              "role": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Role"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Endpoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "targets": {
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Targets",
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "direction",
+              "resource",
+              "source",
+              "targets",
+              "count",
+              "production",
+              "required"
+            ],
+            "title": "Port",
+            "type": "object"
+          },
+          "PortRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Count"
+              },
+              "direction": {
+                "title": "Direction",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "kind": {
+                "const": "port",
+                "title": "Kind",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "production": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Production"
+              },
+              "required": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Required"
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resource"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Endpoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "node_id",
+              "id",
+              "name",
+              "direction",
+              "resource",
+              "source",
+              "count",
+              "production",
+              "required"
+            ],
+            "title": "PortRecord",
+            "type": "object"
+          },
+          "Upgrade": {
+            "additionalProperties": true,
+            "properties": {
+              "action": {
+                "title": "Action",
+                "type": "string"
+              },
+              "affordable": {
+                "title": "Affordable",
+                "type": "boolean"
+              },
+              "basis": {
+                "title": "Basis",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Cost"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "current_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Current Base Speed"
+              },
+              "level": {
+                "title": "Level",
+                "type": "integer"
+              },
+              "max_level": {
+                "title": "Max Level",
+                "type": "integer"
+              },
+              "next_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Next Base Speed"
+              },
+              "next_level": {
+                "title": "Next Level",
+                "type": "integer"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "basis",
+              "level",
+              "next_level",
+              "max_level",
+              "cost",
+              "currency",
+              "affordable",
+              "unit",
+              "current_base_speed",
+              "next_base_speed"
+            ],
+            "title": "Upgrade",
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Page"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Page]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Inspect one node by ID from get_graph, including its ports, neighbors and metrics.\n\nA port's source feeds it and its targets receive from it. Count, production and\nrequired are raw in-game measurements. A null measurement is unavailable.\n",
+      "inputSchema": {
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "get_nodeArguments",
+        "type": "object"
+      },
+      "name": "get_node",
+      "outputSchema": {
+        "$defs": {
+          "Endpoint": {
+            "additionalProperties": true,
+            "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "port_id": {
+                "title": "Port Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "node_id",
+              "port_id"
+            ],
+            "title": "Endpoint",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Fault": {
+            "additionalProperties": true,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/ErrorInfo"
+              }
+            },
+            "required": [
+              "error"
+            ],
+            "title": "Fault",
+            "type": "object"
+          },
+          "Metric": {
+            "additionalProperties": true,
+            "properties": {
+              "exact": {
+                "anyOf": [
+                  {
+                    "pattern": "^-?[0-9]{1,20}$",
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Exact"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Kind"
+              },
+              "state": {
+                "enum": [
+                  "observed",
+                  "unavailable",
+                  "unsupported",
+                  "non_finite",
+                  "exact_integer"
+                ],
+                "title": "State",
+                "type": "string"
+              },
+              "unit": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Unit"
+              }
+            },
+            "required": [
+              "state",
+              "unit"
+            ],
+            "title": "Metric",
+            "type": "object"
+          },
+          "Node": {
+            "additionalProperties": true,
+            "properties": {
+              "category": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Category"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "paused": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Paused"
+              },
+              "ports": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "$ref": "#/$defs/Port"
+                    },
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Ports"
+              },
+              "settings": {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "integer"
+                    },
+                    {
+                      "type": "number"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "default": {},
+                "title": "Settings",
+                "type": "object"
+              },
+              "type": {
+                "title": "Type",
+                "type": "string"
+              },
+              "upgrade": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Upgrade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "type"
+            ],
+            "title": "Node",
+            "type": "object"
+          },
+          "Port": {
+            "additionalProperties": true,
+            "properties": {
+              "active_targets": {
+                "default": [],
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Active Targets",
+                "type": "array"
+              },
+              "count": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Count"
+              },
+              "direction": {
+                "title": "Direction",
+                "type": "string"
+              },
+              "id": {
+                "title": "Id",
+                "type": "string"
+              },
+              "metrics": {
+                "additionalProperties": {
+                  "$ref": "#/$defs/Metric"
+                },
+                "default": {},
+                "title": "Metrics",
+                "type": "object"
+              },
+              "name": {
+                "title": "Name",
+                "type": "string"
+              },
+              "production": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Production"
+              },
+              "required": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Required"
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resource"
+              },
+              "role": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Role"
+              },
+              "source": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/Endpoint"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "targets": {
+                "items": {
+                  "$ref": "#/$defs/Endpoint"
+                },
+                "title": "Targets",
+                "type": "array"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "direction",
+              "resource",
+              "source",
+              "targets",
+              "count",
+              "production",
+              "required"
+            ],
+            "title": "Port",
+            "type": "object"
+          },
+          "Upgrade": {
+            "additionalProperties": true,
+            "properties": {
+              "action": {
+                "title": "Action",
+                "type": "string"
+              },
+              "affordable": {
+                "title": "Affordable",
+                "type": "boolean"
+              },
+              "basis": {
+                "title": "Basis",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Cost"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "current_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Current Base Speed"
+              },
+              "level": {
+                "title": "Level",
+                "type": "integer"
+              },
+              "max_level": {
+                "title": "Max Level",
+                "type": "integer"
+              },
+              "next_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Next Base Speed"
+              },
+              "next_level": {
+                "title": "Next Level",
+                "type": "integer"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "basis",
+              "level",
+              "next_level",
+              "max_level",
+              "cost",
+              "currency",
+              "affordable",
+              "unit",
+              "current_base_speed",
+              "next_base_speed"
+            ],
+            "title": "Upgrade",
+            "type": "object"
+          }
+        },
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Node"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Node]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Capture a post-tick scope once. Retain the returned ID for analysis or comparison.\nUse extended only for an explicitly requested, potentially slower manual capture.\nSave a snapshot ID with an optional searchable name. Open its archive ID while the game is offline.\n",
+      "inputSchema": {
+        "$defs": {
+          "Scope": {
+            "additionalProperties": false,
+            "properties": {
+              "categories": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Categories"
+              },
+              "detail": {
+                "default": "detailed",
+                "enum": [
+                  "compact",
+                  "detailed"
+                ],
+                "title": "Detail",
+                "type": "string"
+              },
+              "group_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Group Ids"
+              },
+              "include_neighbors": {
+                "default": false,
+                "title": "Include Neighbors",
+                "type": "boolean"
+              },
+              "node_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Node Ids"
+              },
+              "radius": {
+                "default": 0,
+                "maximum": 12,
+                "minimum": 0,
+                "title": "Radius",
+                "type": "integer"
+              }
+            },
+            "title": "Scope",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "action": {
+            "default": "capture",
+            "enum": [
+              "capture",
+              "save",
+              "open",
+              "release"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "archive_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Archive Id"
+          },
+          "budget": {
+            "default": "normal",
+            "enum": [
+              "normal",
+              "extended"
+            ],
+            "title": "Budget",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          }
+        },
+        "title": "snapshotArguments",
+        "type": "object"
+      },
+      "name": "snapshot",
+      "outputSchema": {
+        "$defs": {
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Reference": {
+            "additionalProperties": true,
+            "properties": {
+              "age_seconds": {
+                "title": "Age Seconds",
+                "type": "number"
+              },
+              "archive_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Archive Id"
+              },
+              "captured_at": {
+                "title": "Captured At",
+                "type": "string"
+              },
+              "connection_count": {
+                "title": "Connection Count",
+                "type": "integer"
+              },
+              "desktop_id": {
+                "title": "Desktop Id",
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "title": "Expires In Seconds",
+                "type": "integer"
+              },
+              "external_count": {
+                "title": "External Count",
+                "type": "integer"
+              },
+              "game_version": {
+                "title": "Game Version",
+                "type": "string"
+              },
+              "monotonic_ms": {
+                "title": "Monotonic Ms",
+                "type": "integer"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Name"
+              },
+              "node_count": {
+                "title": "Node Count",
+                "type": "integer"
+              },
+              "phase": {
+                "const": "post_tick",
+                "title": "Phase",
+                "type": "string"
+              },
+              "released": {
+                "default": false,
+                "title": "Released",
+                "type": "boolean"
+              },
+              "schema_version": {
+                "const": 1,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "scope": {
+                "additionalProperties": true,
+                "title": "Scope",
+                "type": "object"
+              },
+              "session_id": {
+                "title": "Session Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "title": "Snapshot Id",
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "live_capture",
+                  "retained",
+                  "imported"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "tick": {
+                "title": "Tick",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "snapshot_id",
+              "session_id",
+              "desktop_id",
+              "tick",
+              "captured_at",
+              "source",
+              "age_seconds",
+              "scope",
+              "node_count",
+              "connection_count",
+              "schema_version",
+              "phase",
+              "game_version",
+              "monotonic_ms",
+              "expires_in_seconds",
+              "external_count"
+            ],
+            "title": "Reference",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Reference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[Reference]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find saved baselines by a case-insensitive name fragment, newest save first, even offline.\nPass a cursor alone to continue, or open a returned archive_id with snapshot(action=\"open\").\n",
+      "inputSchema": {
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Query"
+          }
+        },
+        "title": "list_archivesArguments",
+        "type": "object"
+      },
+      "name": "list_archives",
+      "outputSchema": {
+        "$defs": {
+          "ArchivePage": {
+            "additionalProperties": true,
+            "properties": {
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "limits_hit": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limits Hit",
+                "type": "array"
+              },
+              "matched": {
+                "minimum": 0,
+                "title": "Matched",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "$ref": "#/$defs/ArchiveRecord"
+                },
+                "title": "Records",
+                "type": "array"
+              },
+              "unreadable_metadata": {
+                "minimum": 0,
+                "title": "Unreadable Metadata",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor",
+              "complete",
+              "matched",
+              "unreadable_metadata",
+              "limits_hit"
+            ],
+            "title": "ArchivePage",
+            "type": "object"
+          },
+          "ArchiveRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "archive_id": {
+                "title": "Archive Id",
+                "type": "string"
+              },
+              "captured_at": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Captured At"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Name"
+              },
+              "saved_at": {
+                "title": "Saved At",
+                "type": "string"
+              }
+            },
+            "required": [
+              "archive_id",
+              "name",
+              "captured_at",
+              "saved_at"
+            ],
+            "title": "ArchiveRecord",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ArchivePage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[ArchivePage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search, summarize, inspect nodes, trace a resource or find a directed path in one snapshot.\nUse resources to count selected ports and physical wires by resource. Pass a resource ID for endpoints\nand transfer eligibility at the sampled tick.\nUse scope.node_ids with radius for a local neighborhood. A manual live read accepts capture_budget.\nContinue a result with its cursor alone.\ncomplete describes search coverage; next_cursor continues display of the computed records.\n",
+      "inputSchema": {
+        "$defs": {
+          "Scope": {
+            "additionalProperties": false,
+            "properties": {
+              "categories": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Categories"
+              },
+              "detail": {
+                "default": "detailed",
+                "enum": [
+                  "compact",
+                  "detailed"
+                ],
+                "title": "Detail",
+                "type": "string"
+              },
+              "group_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Group Ids"
+              },
+              "include_neighbors": {
+                "default": false,
+                "title": "Include Neighbors",
+                "type": "boolean"
+              },
+              "node_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Node Ids"
+              },
+              "radius": {
+                "default": 0,
+                "maximum": 12,
+                "minimum": 0,
+                "title": "Radius",
+                "type": "integer"
+              }
+            },
+            "title": "Scope",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Category"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "direction": {
+            "default": "upstream",
+            "enum": [
+              "upstream",
+              "downstream"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_depth": {
+            "default": 3,
+            "maximum": 12,
+            "minimum": 0,
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "max_edges": {
+            "default": 256,
+            "maximum": 2000,
+            "minimum": 1,
+            "title": "Max Edges",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "default": 50,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Max Nodes",
+            "type": "integer"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "summary",
+                  "search",
+                  "nodes",
+                  "trace",
+                  "path",
+                  "topology",
+                  "boundary",
+                  "components"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "resources",
+                "type": "string"
+              }
+            ],
+            "default": "summary",
+            "title": "Mode"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Id"
+          },
+          "node_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Ids"
+          },
+          "node_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Type"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Resource"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "title": "query_graphArguments",
+        "type": "object"
+      },
+      "name": "query_graph",
+      "outputSchema": {
+        "$defs": {
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "GraphPage": {
+            "additionalProperties": true,
+            "properties": {
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "limits_hit": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limits Hit",
+                "type": "array"
+              },
+              "mode": {
+                "enum": [
+                  "summary",
+                  "search",
+                  "nodes",
+                  "trace",
+                  "path",
+                  "topology",
+                  "boundary",
+                  "components"
+                ],
+                "title": "Mode",
+                "type": "string"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "$ref": "#/$defs/ResultRecord"
+                },
+                "title": "Records",
+                "type": "array"
+              },
+              "snapshot": {
+                "$ref": "#/$defs/Reference"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor",
+              "complete",
+              "mode",
+              "limits_hit",
+              "snapshot"
+            ],
+            "title": "GraphPage",
+            "type": "object"
+          },
+          "NamedEndpoint": {
+            "additionalProperties": true,
+            "properties": {
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "node_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Node Name"
+              },
+              "port_id": {
+                "title": "Port Id",
+                "type": "string"
+              },
+              "port_name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Port Name"
+              }
+            },
+            "required": [
+              "node_id",
+              "port_id",
+              "node_name",
+              "port_name"
+            ],
+            "title": "NamedEndpoint",
+            "type": "object"
+          },
+          "QueryPage": {
+            "discriminator": {
+              "mapping": {
+                "boundary": "#/$defs/GraphPage",
+                "components": "#/$defs/GraphPage",
+                "nodes": "#/$defs/GraphPage",
+                "path": "#/$defs/GraphPage",
+                "resources": "#/$defs/ResourceMapPage",
+                "search": "#/$defs/GraphPage",
+                "summary": "#/$defs/GraphPage",
+                "topology": "#/$defs/GraphPage",
+                "trace": "#/$defs/GraphPage"
+              },
+              "propertyName": "mode"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/GraphPage"
+              },
+              {
+                "$ref": "#/$defs/ResourceMapPage"
+              }
+            ],
+            "title": "QueryPage"
+          },
+          "Reference": {
+            "additionalProperties": true,
+            "properties": {
+              "age_seconds": {
+                "title": "Age Seconds",
+                "type": "number"
+              },
+              "archive_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Archive Id"
+              },
+              "captured_at": {
+                "title": "Captured At",
+                "type": "string"
+              },
+              "connection_count": {
+                "title": "Connection Count",
+                "type": "integer"
+              },
+              "desktop_id": {
+                "title": "Desktop Id",
+                "type": "string"
+              },
+              "expires_in_seconds": {
+                "title": "Expires In Seconds",
+                "type": "integer"
+              },
+              "external_count": {
+                "title": "External Count",
+                "type": "integer"
+              },
+              "game_version": {
+                "title": "Game Version",
+                "type": "string"
+              },
+              "monotonic_ms": {
+                "title": "Monotonic Ms",
+                "type": "integer"
+              },
+              "name": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Name"
+              },
+              "node_count": {
+                "title": "Node Count",
+                "type": "integer"
+              },
+              "phase": {
+                "const": "post_tick",
+                "title": "Phase",
+                "type": "string"
+              },
+              "released": {
+                "default": false,
+                "title": "Released",
+                "type": "boolean"
+              },
+              "schema_version": {
+                "const": 1,
+                "title": "Schema Version",
+                "type": "integer"
+              },
+              "scope": {
+                "additionalProperties": true,
+                "title": "Scope",
+                "type": "object"
+              },
+              "session_id": {
+                "title": "Session Id",
+                "type": "string"
+              },
+              "snapshot_id": {
+                "title": "Snapshot Id",
+                "type": "string"
+              },
+              "source": {
+                "enum": [
+                  "live_capture",
+                  "retained",
+                  "imported"
+                ],
+                "title": "Source",
+                "type": "string"
+              },
+              "tick": {
+                "title": "Tick",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "snapshot_id",
+              "session_id",
+              "desktop_id",
+              "tick",
+              "captured_at",
+              "source",
+              "age_seconds",
+              "scope",
+              "node_count",
+              "connection_count",
+              "schema_version",
+              "phase",
+              "game_version",
+              "monotonic_ms",
+              "expires_in_seconds",
+              "external_count"
+            ],
+            "title": "Reference",
+            "type": "object"
+          },
+          "ResourceMapPage": {
+            "additionalProperties": true,
+            "properties": {
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "examined_edges": {
+                "minimum": 0,
+                "title": "Examined Edges",
+                "type": "integer"
+              },
+              "examined_nodes": {
+                "minimum": 0,
+                "title": "Examined Nodes",
+                "type": "integer"
+              },
+              "limits_hit": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limits Hit",
+                "type": "array"
+              },
+              "mode": {
+                "const": "resources",
+                "title": "Mode",
+                "type": "string"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "connection": "#/$defs/ResourceWire",
+                      "resource": "#/$defs/ResourceTotals"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/ResourceTotals"
+                    },
+                    {
+                      "$ref": "#/$defs/ResourceWire"
+                    }
+                  ]
+                },
+                "title": "Records",
+                "type": "array"
+              },
+              "snapshot": {
+                "$ref": "#/$defs/Reference"
+              },
+              "unclassified_connections": {
+                "minimum": 0,
+                "title": "Unclassified Connections",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor",
+              "complete",
+              "mode",
+              "limits_hit",
+              "snapshot",
+              "examined_nodes",
+              "examined_edges",
+              "unclassified_connections"
+            ],
+            "title": "ResourceMapPage",
+            "type": "object"
+          },
+          "ResourceTotals": {
+            "additionalProperties": true,
+            "properties": {
+              "incoming_connections": {
+                "minimum": 0,
+                "title": "Incoming Connections",
+                "type": "integer"
+              },
+              "input_ports": {
+                "minimum": 0,
+                "title": "Input Ports",
+                "type": "integer"
+              },
+              "internal_connections": {
+                "minimum": 0,
+                "title": "Internal Connections",
+                "type": "integer"
+              },
+              "kind": {
+                "const": "resource",
+                "title": "Kind",
+                "type": "string"
+              },
+              "outgoing_connections": {
+                "minimum": 0,
+                "title": "Outgoing Connections",
+                "type": "integer"
+              },
+              "output_ports": {
+                "minimum": 0,
+                "title": "Output Ports",
+                "type": "integer"
+              },
+              "ports": {
+                "minimum": 0,
+                "title": "Ports",
+                "type": "integer"
+              },
+              "resource": {
+                "title": "Resource",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "resource",
+              "ports",
+              "input_ports",
+              "output_ports",
+              "incoming_connections",
+              "internal_connections",
+              "outgoing_connections"
+            ],
+            "title": "ResourceTotals",
+            "type": "object"
+          },
+          "ResourceWire": {
+            "additionalProperties": true,
+            "properties": {
+              "direction": {
+                "enum": [
+                  "incoming",
+                  "internal",
+                  "outgoing"
+                ],
+                "title": "Direction",
+                "type": "string"
+              },
+              "from": {
+                "$ref": "#/$defs/NamedEndpoint"
+              },
+              "kind": {
+                "const": "connection",
+                "title": "Kind",
+                "type": "string"
+              },
+              "resource": {
+                "title": "Resource",
+                "type": "string"
+              },
+              "resource_basis": {
+                "enum": [
+                  "source",
+                  "target",
+                  "both"
+                ],
+                "title": "Resource Basis",
+                "type": "string"
+              },
+              "to": {
+                "$ref": "#/$defs/NamedEndpoint"
+              },
+              "transfer_eligible": {
+                "anyOf": [
+                  {
+                    "type": "boolean"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Transfer Eligible"
+              }
+            },
+            "required": [
+              "kind",
+              "resource",
+              "direction",
+              "from",
+              "to",
+              "resource_basis",
+              "transfer_eligible"
+            ],
+            "title": "ResourceWire",
+            "type": "object"
+          },
+          "ResultRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "ResultRecord",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QueryPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[QueryPage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Compare a baseline with a compatible snapshot or capture its current scope again.\nReports topology, group membership, settings, measurements and diagnostic changes.\nA manual capture of the current scope accepts capture_budget.\n",
+      "inputSchema": {
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          }
+        },
+        "title": "compare_snapshotsArguments",
+        "type": "object"
+      },
+      "name": "compare_snapshots",
+      "outputSchema": {
+        "$defs": {
+          "DifferencePage": {
+            "additionalProperties": true,
+            "properties": {
+              "after_id": {
+                "title": "After Id",
+                "type": "string"
+              },
+              "before_id": {
+                "title": "Before Id",
+                "type": "string"
+              },
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "counts": {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "title": "Counts",
+                "type": "object"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "$ref": "#/$defs/ResultRecord"
+                },
+                "title": "Records",
+                "type": "array"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor",
+              "complete",
+              "before_id",
+              "after_id",
+              "counts"
+            ],
+            "title": "DifferencePage",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "ResultRecord": {
+            "additionalProperties": true,
+            "properties": {
+              "kind": {
+                "title": "Kind",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "ResultRecord",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DifferencePage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[DifferencePage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Start bounded real-time sampling, read its measurements, or stop it. Watches belong to this MCP process.",
+      "inputSchema": {
+        "$defs": {
+          "Scope": {
+            "additionalProperties": false,
+            "properties": {
+              "categories": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Categories"
+              },
+              "detail": {
+                "default": "detailed",
+                "enum": [
+                  "compact",
+                  "detailed"
+                ],
+                "title": "Detail",
+                "type": "string"
+              },
+              "group_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Group Ids"
+              },
+              "include_neighbors": {
+                "default": false,
+                "title": "Include Neighbors",
+                "type": "boolean"
+              },
+              "node_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Node Ids"
+              },
+              "radius": {
+                "default": 0,
+                "maximum": 12,
+                "minimum": 0,
+                "title": "Radius",
+                "type": "integer"
+              }
+            },
+            "title": "Scope",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "read",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "duration_seconds": {
+            "default": 60,
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "interval_seconds": {
+            "default": 2,
+            "maximum": 600,
+            "minimum": 0.25,
+            "title": "Interval Seconds",
+            "type": "number"
+          },
+          "max_samples": {
+            "default": 600,
+            "maximum": 600,
+            "minimum": 1,
+            "title": "Max Samples",
+            "type": "integer"
+          },
+          "memory_mib": {
+            "default": 16,
+            "maximum": 64,
+            "minimum": 1,
+            "title": "Memory Mib",
+            "type": "integer"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "watch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Watch Id"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "observeArguments",
+        "type": "object"
+      },
+      "name": "observe",
+      "outputSchema": {
+        "$defs": {
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "WatchPage": {
+            "additionalProperties": true,
+            "properties": {
+              "missed": {
+                "title": "Missed",
+                "type": "integer"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Next Cursor"
+              },
+              "records": {
+                "default": [],
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "title": "Records",
+                "type": "array"
+              },
+              "samples": {
+                "title": "Samples",
+                "type": "integer"
+              },
+              "status": {
+                "title": "Status",
+                "type": "string"
+              },
+              "watch_id": {
+                "title": "Watch Id",
+                "type": "string"
+              }
+            },
+            "required": [
+              "watch_id",
+              "status",
+              "samples",
+              "missed"
+            ],
+            "title": "WatchPage",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WatchPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[WatchPage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Explain measured constraints, idle states and available upgrades with evidence.\nUse watch_id for sampled persistence. A budget maps in-game currency IDs to spending limits.\ncapture_budget controls the cost of a single manual live read.\n",
+      "inputSchema": {
+        "$defs": {
+          "Scope": {
+            "additionalProperties": false,
+            "properties": {
+              "categories": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Categories"
+              },
+              "detail": {
+                "default": "detailed",
+                "enum": [
+                  "compact",
+                  "detailed"
+                ],
+                "title": "Detail",
+                "type": "string"
+              },
+              "group_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Group Ids"
+              },
+              "include_neighbors": {
+                "default": false,
+                "title": "Include Neighbors",
+                "type": "boolean"
+              },
+              "node_ids": {
+                "anyOf": [
+                  {
+                    "items": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "maxItems": 500,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "title": "Node Ids"
+              },
+              "radius": {
+                "default": 0,
+                "maximum": 12,
+                "minimum": 0,
+                "title": "Radius",
+                "type": "integer"
+              }
+            },
+            "title": "Scope",
+            "type": "object"
+          }
+        },
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Budget"
+          },
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          },
+          "watch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Watch Id"
+          }
+        },
+        "title": "diagnoseArguments",
+        "type": "object"
+      },
+      "name": "diagnose",
+      "outputSchema": {
+        "$defs": {
+          "Candidate": {
+            "additionalProperties": true,
+            "properties": {
+              "action": {
+                "title": "Action",
+                "type": "string"
+              },
+              "affordable": {
+                "title": "Affordable",
+                "type": "boolean"
+              },
+              "basis": {
+                "title": "Basis",
+                "type": "string"
+              },
+              "constraint_effect": {
+                "const": "unverified",
+                "title": "Constraint Effect",
+                "type": "string"
+              },
+              "cost": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Cost"
+              },
+              "currency": {
+                "title": "Currency",
+                "type": "string"
+              },
+              "current_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Current Base Speed"
+              },
+              "goal": {
+                "title": "Goal",
+                "type": "string"
+              },
+              "kind": {
+                "const": "candidate",
+                "title": "Kind",
+                "type": "string"
+              },
+              "level": {
+                "title": "Level",
+                "type": "integer"
+              },
+              "limitation": {
+                "title": "Limitation",
+                "type": "string"
+              },
+              "max_level": {
+                "title": "Max Level",
+                "type": "integer"
+              },
+              "next_base_speed": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Next Base Speed"
+              },
+              "next_level": {
+                "title": "Next Level",
+                "type": "integer"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "nominal_gain": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "integer"
+                  }
+                ],
+                "title": "Nominal Gain"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              },
+              "verify_in_game": {
+                "title": "Verify In Game",
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "basis",
+              "level",
+              "next_level",
+              "max_level",
+              "cost",
+              "currency",
+              "affordable",
+              "unit",
+              "current_base_speed",
+              "next_base_speed",
+              "kind",
+              "node_id",
+              "goal",
+              "nominal_gain",
+              "constraint_effect",
+              "limitation",
+              "verify_in_game"
+            ],
+            "title": "Candidate",
+            "type": "object"
+          },
+          "DiagnosisCoverage": {
+            "additionalProperties": true,
+            "properties": {
+              "detailed_nodes": {
+                "minimum": 0,
+                "title": "Detailed Nodes",
+                "type": "integer"
+              },
+              "eligible_process_inputs": {
+                "minimum": 0,
+                "title": "Eligible Process Inputs",
+                "type": "integer"
+              },
+              "selected_nodes": {
+                "minimum": 0,
+                "title": "Selected Nodes",
+                "type": "integer"
+              },
+              "testable_process_inputs": {
+                "minimum": 0,
+                "title": "Testable Process Inputs",
+                "type": "integer"
+              },
+              "unsupported_process_inputs": {
+                "minimum": 0,
+                "title": "Unsupported Process Inputs",
+                "type": "integer"
+              },
+              "unverified_input_ports": {
+                "minimum": 0,
+                "title": "Unverified Input Ports",
+                "type": "integer"
+              },
+              "verified_process_inputs": {
+                "minimum": 0,
+                "title": "Verified Process Inputs",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "selected_nodes",
+              "detailed_nodes",
+              "verified_process_inputs",
+              "eligible_process_inputs",
+              "testable_process_inputs",
+              "unsupported_process_inputs",
+              "unverified_input_ports"
+            ],
+            "title": "DiagnosisCoverage",
+            "type": "object"
+          },
+          "DiagnosisPage": {
+            "additionalProperties": true,
+            "properties": {
+              "complete": {
+                "title": "Complete",
+                "type": "boolean"
+              },
+              "coverage": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DiagnosisCoverage"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "limits_hit": {
+                "items": {
+                  "type": "string"
+                },
+                "title": "Limits Hit",
+                "type": "array"
+              },
+              "next_cursor": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Next Cursor"
+              },
+              "records": {
+                "items": {
+                  "discriminator": {
+                    "mapping": {
+                      "candidate": "#/$defs/Candidate",
+                      "finding": "#/$defs/Finding",
+                      "process_observation": "#/$defs/ProcessObservation",
+                      "stock_observation": "#/$defs/StockObservation"
+                    },
+                    "propertyName": "kind"
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/Finding"
+                    },
+                    {
+                      "$ref": "#/$defs/Candidate"
+                    },
+                    {
+                      "$ref": "#/$defs/ProcessObservation"
+                    },
+                    {
+                      "$ref": "#/$defs/StockObservation"
+                    }
+                  ]
+                },
+                "title": "Records",
+                "type": "array"
+              }
+            },
+            "required": [
+              "records",
+              "next_cursor",
+              "complete",
+              "limits_hit"
+            ],
+            "title": "DiagnosisPage",
+            "type": "object"
+          },
+          "ErrorInfo": {
+            "additionalProperties": true,
+            "properties": {
+              "code": {
+                "title": "Code",
+                "type": "string"
+              },
+              "hint": {
+                "title": "Hint",
+                "type": "string"
+              },
+              "retryable": {
+                "title": "Retryable",
+                "type": "boolean"
+              },
+              "stage": {
+                "title": "Stage",
+                "type": "string"
+              }
+            },
+            "required": [
+              "code",
+              "stage",
+              "retryable",
+              "hint"
+            ],
+            "title": "ErrorInfo",
+            "type": "object"
+          },
+          "Finding": {
+            "additionalProperties": true,
+            "properties": {
+              "calculation": {
+                "title": "Calculation",
+                "type": "string"
+              },
+              "evidence": {
+                "additionalProperties": true,
+                "title": "Evidence",
+                "type": "object"
+              },
+              "kind": {
+                "const": "finding",
+                "title": "Kind",
+                "type": "string"
+              },
+              "limitation": {
+                "title": "Limitation",
+                "type": "string"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "port_id": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Port Id"
+              },
+              "resource": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Resource"
+              },
+              "rule": {
+                "title": "Rule",
+                "type": "string"
+              },
+              "severity": {
+                "enum": [
+                  "info",
+                  "warning"
+                ],
+                "title": "Severity",
+                "type": "string"
+              },
+              "verify_in_game": {
+                "title": "Verify In Game",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "rule",
+              "severity",
+              "node_id",
+              "port_id",
+              "resource",
+              "evidence",
+              "calculation",
+              "limitation",
+              "verify_in_game"
+            ],
+            "title": "Finding",
+            "type": "object"
+          },
+          "ProcessObservation": {
+            "additionalProperties": true,
+            "properties": {
+              "idle_samples": {
+                "title": "Idle Samples",
+                "type": "integer"
+              },
+              "kind": {
+                "const": "process_observation",
+                "title": "Kind",
+                "type": "string"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "observed_samples": {
+                "title": "Observed Samples",
+                "type": "integer"
+              },
+              "paused_samples": {
+                "title": "Paused Samples",
+                "type": "integer"
+              },
+              "processing_samples": {
+                "title": "Processing Samples",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "kind",
+              "node_id",
+              "observed_samples",
+              "idle_samples",
+              "processing_samples",
+              "paused_samples"
+            ],
+            "title": "ProcessObservation",
+            "type": "object"
+          },
+          "StockObservation": {
+            "additionalProperties": true,
+            "properties": {
+              "decreased": {
+                "title": "Decreased",
+                "type": "integer"
+              },
+              "increased": {
+                "title": "Increased",
+                "type": "integer"
+              },
+              "kind": {
+                "const": "stock_observation",
+                "title": "Kind",
+                "type": "string"
+              },
+              "node_id": {
+                "title": "Node Id",
+                "type": "string"
+              },
+              "port_id": {
+                "title": "Port Id",
+                "type": "string"
+              },
+              "unchanged": {
+                "title": "Unchanged",
+                "type": "integer"
+              },
+              "unit": {
+                "title": "Unit",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "node_id",
+              "port_id",
+              "unit",
+              "increased",
+              "decreased",
+              "unchanged"
+            ],
+            "title": "StockObservation",
+            "type": "object"
+          }
+        },
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosisPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[DiagnosisPage]",
+        "type": "object"
+      }
+    }
+  ]
+}

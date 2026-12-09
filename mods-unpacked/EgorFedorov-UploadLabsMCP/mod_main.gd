@@ -6,6 +6,10 @@ const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/pager.gd")
 const CaptureClock := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_clock.gd")
 const CaptureModel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_model.gd")
 const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.tscn")
+const Http := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/http.gd")
+const RPC := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/rpc.gd")
+const Analytics := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
+const Local := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/local.gd")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
 const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
 const PROTOCOL := "upload-labs/1"
@@ -91,6 +95,9 @@ class Encoding:
 			reply = oversized("The encoded reply including its envelope exceeds 8 MiB.")
 
 class Client:
+	signal captured(envelope: Dictionary)
+	var frozen := {}
+	var http: Http
 	var peer: StreamPeerTCP
 	var request := PackedByteArray()
 	var reply := PackedByteArray()
@@ -107,6 +114,8 @@ class Client:
 var pager := Pager.new()
 var clock := CaptureClock.new()
 var encodings: Array[Encoding] = []
+var tickets: Array[Client] = []
+var rpc: RPC
 var last_capture_frame := -1
 var last_request_ms := -1
 var mod_version: String
@@ -188,6 +197,10 @@ func _configure(enabled: bool, new_port: int, persist: bool = true) -> String:
 		_stop_listening()
 	if next_listener:
 		listener = next_listener
+		var analytics := Analytics.new()
+		analytics.configure(_native_live, ProjectSettings.globalize_path("user://upload-labs-mcp/archives-v2"), Local.legacy_dirs())
+		rpc = RPC.new()
+		rpc.configure(analytics, _native_live)
 		print("UploadLabsMCP: listening on 127.0.0.1:%d" % new_port)
 	port = new_port
 	set_process(enabled)
@@ -253,6 +266,7 @@ func _show_error(panel: Node, message: String) -> void:
 	var status_label: Label = panel.get_node("Status")
 	status_label.text = "Listening on 127.0.0.1:%d" % port if listener.is_listening() else "Bridge disabled"
 	panel.show_activity(last_request_ms)
+	panel.show_endpoint(port)
 	var label: Label = panel.get_node("Error")
 	label.text = message
 	label.visible = not message.is_empty()
@@ -267,6 +281,14 @@ func _process(_delta: float) -> void:
 	pager.maintain(get_tree(), now)
 	clock.sync(get_tree())
 	clock.advance_index()
+	for ticket in tickets.duplicate():
+		if ticket.frozen.is_empty() and now - ticket.last_activity > 2000:
+			ticket.frozen = _error("consistency_unavailable", "No verified simulation tick arrived before the deadline.")
+		if not ticket.frozen.is_empty():
+			tickets.erase(ticket)
+			ticket.captured.emit(ticket.frozen)
+	if rpc:
+		rpc.pump()
 	for i in range(encodings.size() - 1, -1, -1):
 		var work := encodings[i]
 		if WorkerThreadPool.is_task_completed(work.task):
@@ -275,7 +297,12 @@ func _process(_delta: float) -> void:
 			encodings.remove_at(i)
 	for i in range(clients.size() - 1, -1, -1):
 		var client := clients[i]
-		if now - client.last_activity > IDLE_MS or not _service(client, now):
+		var timeout := 10000 if client.http and client.http.pending else IDLE_MS
+		if now - client.last_activity > timeout or not _service(client, now):
+			if client.http:
+				client.http.disconnected = true
+				if client.http.pending:
+					rpc.service.cancel_request(client.http.owner, client.http.id)
 			client.peer.disconnect_from_host()
 			clients.remove_at(i)
 
@@ -284,6 +311,8 @@ func _service(client: Client, now: int) -> bool:
 	var peer := client.peer
 	if peer.poll() != OK or peer.get_status() != StreamPeerTCP.STATUS_CONNECTED:
 		return false
+	if client.http and client.http.pending:
+		return true
 	if client.encoding:
 		if client.encoding.task != -1:
 			return true
@@ -297,7 +326,8 @@ func _service(client: Client, now: int) -> bool:
 		else:
 			return true
 	if client.reply.is_empty():
-		var available := mini(peer.get_available_bytes(), REQUEST_LIMIT + 1 - client.request.size())
+		var limit := Http.LIMIT if client.http or client.request.is_empty() else REQUEST_LIMIT
+		var available := mini(peer.get_available_bytes(), limit + 1 - client.request.size())
 		if available <= 0:
 			return true
 		var read := peer.get_partial_data(available)
@@ -305,19 +335,21 @@ func _service(client: Client, now: int) -> bool:
 			return false
 		client.request.append_array(read[1])
 		client.last_activity = now
-		var end := client.request.find(10)
-		var response: Dictionary
-		if client.request.size() > REQUEST_LIMIT:
-			response = _error("bad_request", "Request exceeds the size limit.")
-		elif end >= 0:
-			response = _dispatch(client.request.slice(0, end).get_string_from_utf8(), client)
-			if response.get("error", {}).get("code", "") not in ["bad_request", "unknown_method", "protocol_mismatch"]:
+		if client.http == null and client.request[0] >= 65 and client.request[0] <= 90:
+			client.http = Http.new()
+		if client.http:
+			var parsed := client.http.read(client.request, port)
+			if parsed.has("response"):
+				client.reply = parsed.response
+			elif parsed.has("message"):
 				last_request_ms = now
-			if response.is_empty():
+				client.http.serve(rpc, parsed.message, client)
+				return true
+			else:
 				return true
 		else:
-			return true
-		_reply(client, response)
+			if not _legacy_input(client, now):
+				return true
 
 	# A partial write lets a slow reader resume next frame without blocking the desktop.
 	var chunk := client.reply.slice(client.sent, client.sent + WRITE_CHUNK)
@@ -330,6 +362,23 @@ func _service(client: Client, now: int) -> bool:
 	return client.sent < client.reply.size()
 
 
+func _legacy_input(client: Client, now: int) -> bool:
+	var end := client.request.find(10)
+	var response: Dictionary
+	if client.request.size() > REQUEST_LIMIT:
+		response = _error("bad_request", "Request exceeds the size limit.")
+	elif end >= 0:
+		response = _dispatch(client.request.slice(0, end).get_string_from_utf8(), client)
+		if response.get("error", {}).get("code", "") not in ["bad_request", "unknown_method", "protocol_mismatch"]:
+			last_request_ms = now
+		if response.is_empty():
+			return false
+	else:
+		return false
+	_reply(client, response)
+	return true
+
+
 func _reply(client: Client, response: Dictionary) -> void:
 	client.scope = {}
 	response.protocol = PROTOCOL
@@ -340,7 +389,7 @@ func _capture_waiting() -> void:
 	if encodings.size() >= 2 or Engine.get_process_frames() == last_capture_frame:
 		return
 	var first: Client
-	for client in clients:
+	for client in clients + tickets:
 		if not client.scope.is_empty() and (first == null or client.last_activity < first.last_activity):
 			first = client
 	if first == null:
@@ -357,14 +406,36 @@ func _capture_waiting() -> void:
 	else:
 		response = CaptureModel.new().capture(Graph.active_windows(get_tree()), first.scope, first.budget,
 			clock.stamp(), clock.frames(), start)
-	var work := Encoding.new()
-	work.task = WorkerThreadPool.add_task(work.encode.bind(response))
-	encodings.append(work)
 	var scope := first.scope
-	for client in clients:
-		if client.scope == scope and client.budget == first.budget and client.desktop == first.desktop:
+	var work: Encoding
+	for client in clients + tickets:
+		if client.scope != scope or client.budget != first.budget or client.desktop != first.desktop:
+			continue
+		client.scope = {}
+		if client.peer == null:
+			# Resume MCP consumers after the stock timer callback has returned.
+			client.frozen = response
+		else:
+			if work == null:
+				work = Encoding.new()
+				work.task = WorkerThreadPool.add_task(work.encode.bind(response.duplicate(false)))
+				encodings.append(work)
 			client.encoding = work
-			client.scope = {}
+
+
+func _native_live(method: String, params: Dictionary) -> Dictionary:
+	var request := params.duplicate()
+	request.method = method
+	if method != "capture_snapshot":
+		return _handle(request)
+	if tickets.size() >= MAX_CLIENTS:
+		return _error("capture_busy", "Too many pending snapshot requests.")
+	var ticket := Client.new(null)
+	var immediate := _handle(request, ticket)
+	if not immediate.is_empty():
+		return immediate
+	tickets.append(ticket)
+	return await ticket.captured
 
 
 func _dispatch(line: String, client: Client = null) -> Dictionary:
@@ -374,6 +445,10 @@ func _dispatch(line: String, client: Client = null) -> Dictionary:
 	var request: Dictionary = json.data
 	if request.get("protocol") != PROTOCOL:
 		return _error("protocol_mismatch", "Unsupported Upload Labs bridge protocol.")
+	return _handle(request, client)
+
+
+func _handle(request: Dictionary, client: Client = null) -> Dictionary:
 	var windows: Node = Graph.active_windows(get_tree())
 	match request.get("method"):
 		"get_status":
@@ -443,6 +518,15 @@ func _exit_tree() -> void:
 func _stop_listening() -> void:
 	last_request_ms = -1
 	listener.stop()
+	for client in clients:
+		if client.http:
+			client.http.disconnected = true
+	for ticket in tickets.duplicate():
+		tickets.erase(ticket)
+		ticket.captured.emit(_error("disabled", "The MCP listener closed."))
+	if rpc:
+		rpc.close()
+		rpc = null
 	pager.clear()
 	clock.clear()
 	for work in encodings:

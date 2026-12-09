@@ -1,6 +1,7 @@
 name: Build and test
 
 on:
+  workflow_dispatch:
   pull_request:
   push:
     branches: [main, 'release/**']
@@ -17,24 +18,47 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - name: Check Python with the locked development tools
+      - uses: ./.github/actions/godot
+      - name: Check the development oracle and build tools
         run: |
           python -m pip install uv==0.12.5
           uv sync --locked --python 3.11
+          uv run --locked python scripts/generate_native_contract.py --check
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked ty check
           uv run --locked ty check --python-platform win32 src
-      - name: Build a reproducible ZIP and wheel
+      - name: Cache verified export template members
+        id: templates
+        uses: actions/cache@v4
+        with:
+          path: .godot/templates
+          key: templates-4.7.2-f298490b8d44d934
+      - name: Download official Godot export templates
+        if: steps.templates.outputs.cache-hit != 'true'
         run: |
-          python -m pip install setuptools==84.2.1
-          python scripts/build_rc.py --out dist/rc
-          uvx --from twine==7.0.0 twine check --strict dist/rc/*.whl
+          url="https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_export_templates.tpz"
+          curl --fail --location --retry 3 "$url" -o "$RUNNER_TEMP/templates.tpz"
+          echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $RUNNER_TEMP/templates.tpz" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/templates.tpz" templates/linux_release.x86_64 templates/windows_release_x86_64.exe -d .godot
+      - name: Build and compare two complete Workshop ZIPs
+        run: python scripts/build_rc.py --templates .godot/templates --out dist/rc
+      - name: Check the version in the tagged ZIP
+        if: github.ref_type == 'tag'
+        run: |
+          python - <<'PYCODE'
+          import json, os, zipfile
+          with zipfile.ZipFile("dist/rc/EgorFedorov-UploadLabsMCP.zip") as archive:
+              manifest = json.loads(archive.read("mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"))
+          if os.environ["GITHUB_REF_NAME"] != "v" + manifest["version_number"]:
+              raise SystemExit("Tag does not match the manifest")
+          PYCODE
       - uses: actions/upload-artifact@v4
         with:
           name: upload-labs-mcp
           path: dist/rc/
           if-no-files-found: error
+          compression-level: 0
 
   test:
     needs: build
@@ -56,86 +80,35 @@ jobs:
             python: '3.14'
             sdk: 'mcp>=2.0,<3'
     env:
-      GODOT_VERSION: 4.7.2-stable
-      GODOT_SHA256: cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4
       UPLOAD_LABS_TEST_MOD_ZIP: ${{ github.workspace }}/dist/rc/EgorFedorov-UploadLabsMCP.zip
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
+      - uses: ./.github/actions/godot
       - uses: actions/download-artifact@v4
         with:
           name: upload-labs-mcp
           path: dist/rc
-      - name: Verify the packaged pair
+      - name: Verify the Workshop artifact
         shell: bash
         run: cd dist/rc && sha256sum --check SHA256SUMS
-      - name: Install Linux test engine
-        if: runner.os == 'Linux'
-        run: |
-          binary="Godot_v${GODOT_VERSION}_linux.x86_64"
-          releases="https://github.com/godotengine/godot-builds/releases/download"
-          curl --fail --location --retry 3 "$releases/$GODOT_VERSION/$binary.zip" -o "$RUNNER_TEMP/godot.zip"
-          echo "$GODOT_SHA256  $RUNNER_TEMP/godot.zip" | sha256sum --check
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
-          install -Dm755 "$RUNNER_TEMP/$binary" "$RUNNER_TEMP/bin/godot"
-          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-      - name: Install Windows test engine
-        if: runner.os == 'Windows'
-        env:
-          WINDOWS_GODOT_SHA256: 731980f9608d61333e5baf54a2ef17210acc7a538446c0cb9969f002aca1e953
-        run: |
-          $base = "Godot_v${env:GODOT_VERSION}_win64"
-          $archive = Join-Path $env:RUNNER_TEMP godot.zip
-          $bin = Join-Path $env:RUNNER_TEMP godot-bin
-          Invoke-WebRequest "https://github.com/godotengine/godot-builds/releases/download/$env:GODOT_VERSION/$base.exe.zip" -OutFile $archive
-          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:WINDOWS_GODOT_SHA256) { throw "Godot checksum mismatch" }
-          Expand-Archive $archive $bin
-          Rename-Item "$bin/$base.exe" godot.exe
-          Rename-Item "$bin/${base}_console.exe" godot_console.exe
-          $bin >> $env:GITHUB_PATH
-      - name: Test the packaged pair on Linux
-        if: runner.os == 'Linux'
+      - name: Test the generated native client command and real OS pipes
+        run: python -m unittest discover -s tests -p test_packaged_client.py -v
+      - name: Test the Python reference client against the packaged mod
         env:
           SDK_CONSTRAINT: ${{ matrix.sdk }}
+        shell: bash
         run: |
-          godot --headless --version
-          python -m venv "$RUNNER_TEMP/test-env"
-          "$RUNNER_TEMP/test-env/bin/python" -m pip install dist/rc/*.whl "$SDK_CONSTRAINT"
-          cd "$RUNNER_TEMP"
-          "$RUNNER_TEMP/test-env/bin/python" -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
-      - name: Test the packaged pair on Windows
-        if: runner.os == 'Windows'
-        env:
-          SDK_CONSTRAINT: ${{ matrix.sdk }}
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          godot_console --headless --version
-          $venv = Join-Path $env:RUNNER_TEMP test-env
-          python -m venv $venv
-          $python = Join-Path $venv Scripts/python.exe
-          $wheel = (Get-Item dist/rc/*.whl).FullName
-          & $python -m pip install $wheel $env:SDK_CONSTRAINT
-          Set-Location $env:RUNNER_TEMP
-          & $python -m unittest discover -s "$env:GITHUB_WORKSPACE/tests" -v
+          python -m pip install . "$SDK_CONSTRAINT"
+          python -m unittest discover -s tests -v
       - name: Record large-graph measurements
         if: runner.os == 'Linux' && matrix.python == '3.14'
         run: |
           set -o pipefail
-          "$RUNNER_TEMP/test-env/bin/python" tests/benchmark_pages.py | tee -a "$GITHUB_STEP_SUMMARY"
-          "$RUNNER_TEMP/test-env/bin/python" tests/benchmark_analytics.py --quick | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Verify release tag matches the tested packages
-        if: runner.os == 'Linux' && github.ref_type == 'tag'
-        run: |
-          "$RUNNER_TEMP/test-env/bin/python" - <<'PY'
-          import os
-          from importlib.metadata import version
-
-          expected = "v" + version("upload-labs-mcp")
-          if os.environ["GITHUB_REF_NAME"] != expected:
-              raise SystemExit(f"The tested package requires tag {expected}")
-          PY
+          python tests/benchmark_pages.py | tee -a "$GITHUB_STEP_SUMMARY"
+          python tests/benchmark_analytics.py --quick | tee -a "$GITHUB_STEP_SUMMARY"
 
   draft-release:
     needs: test

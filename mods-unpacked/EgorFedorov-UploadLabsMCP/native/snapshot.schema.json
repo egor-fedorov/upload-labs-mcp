@@ -1,0 +1,577 @@
+{
+  "$defs": {
+    "Connection": {
+      "additionalProperties": true,
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/Endpoint"
+        },
+        "to": {
+          "$ref": "#/$defs/Endpoint"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "title": "Connection",
+      "type": "object"
+    },
+    "Endpoint": {
+      "additionalProperties": true,
+      "properties": {
+        "node_id": {
+          "title": "Node Id",
+          "type": "string"
+        },
+        "port_id": {
+          "title": "Port Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "port_id"
+      ],
+      "title": "Endpoint",
+      "type": "object"
+    },
+    "Membership": {
+      "additionalProperties": true,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "members": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Members",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "members"
+      ],
+      "title": "Membership",
+      "type": "object"
+    },
+    "Metric": {
+      "additionalProperties": true,
+      "properties": {
+        "exact": {
+          "anyOf": [
+            {
+              "pattern": "^-?[0-9]{1,20}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exact"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Kind"
+        },
+        "state": {
+          "enum": [
+            "observed",
+            "unavailable",
+            "unsupported",
+            "non_finite",
+            "exact_integer"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "unit": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Unit"
+        }
+      },
+      "required": [
+        "state",
+        "unit"
+      ],
+      "title": "Metric",
+      "type": "object"
+    },
+    "Node": {
+      "additionalProperties": true,
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "paused": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Paused"
+        },
+        "ports": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Port"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ports"
+        },
+        "settings": {
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {},
+          "title": "Settings",
+          "type": "object"
+        },
+        "type": {
+          "title": "Type",
+          "type": "string"
+        },
+        "upgrade": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Upgrade"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type"
+      ],
+      "title": "Node",
+      "type": "object"
+    },
+    "Port": {
+      "additionalProperties": true,
+      "properties": {
+        "active_targets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          },
+          "title": "Active Targets",
+          "type": "array"
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Count"
+        },
+        "direction": {
+          "title": "Direction",
+          "type": "string"
+        },
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "metrics": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Metric"
+          },
+          "default": {},
+          "title": "Metrics",
+          "type": "object"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "production": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Production"
+        },
+        "required": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Required"
+        },
+        "resource": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Resource"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Endpoint"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "targets": {
+          "items": {
+            "$ref": "#/$defs/Endpoint"
+          },
+          "title": "Targets",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "direction",
+        "resource",
+        "source",
+        "targets",
+        "count",
+        "production",
+        "required"
+      ],
+      "title": "Port",
+      "type": "object"
+    },
+    "Upgrade": {
+      "additionalProperties": true,
+      "properties": {
+        "action": {
+          "title": "Action",
+          "type": "string"
+        },
+        "affordable": {
+          "title": "Affordable",
+          "type": "boolean"
+        },
+        "basis": {
+          "title": "Basis",
+          "type": "string"
+        },
+        "cost": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Cost"
+        },
+        "currency": {
+          "title": "Currency",
+          "type": "string"
+        },
+        "current_base_speed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Current Base Speed"
+        },
+        "level": {
+          "title": "Level",
+          "type": "integer"
+        },
+        "max_level": {
+          "title": "Max Level",
+          "type": "integer"
+        },
+        "next_base_speed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "integer"
+            }
+          ],
+          "title": "Next Base Speed"
+        },
+        "next_level": {
+          "title": "Next Level",
+          "type": "integer"
+        },
+        "unit": {
+          "title": "Unit",
+          "type": "string"
+        }
+      },
+      "required": [
+        "action",
+        "basis",
+        "level",
+        "next_level",
+        "max_level",
+        "cost",
+        "currency",
+        "affordable",
+        "unit",
+        "current_base_speed",
+        "next_base_speed"
+      ],
+      "title": "Upgrade",
+      "type": "object"
+    }
+  },
+  "additionalProperties": true,
+  "properties": {
+    "capture_us": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Capture Us"
+    },
+    "captured_at": {
+      "title": "Captured At",
+      "type": "string"
+    },
+    "connections": {
+      "items": {
+        "$ref": "#/$defs/Connection"
+      },
+      "title": "Connections",
+      "type": "array"
+    },
+    "desktop_id": {
+      "minLength": 1,
+      "title": "Desktop Id",
+      "type": "string"
+    },
+    "external_node_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "External Node Ids",
+      "type": "array"
+    },
+    "game_version": {
+      "title": "Game Version",
+      "type": "string"
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/Membership"
+      },
+      "title": "Groups",
+      "type": "array"
+    },
+    "monotonic_ms": {
+      "minimum": 0,
+      "title": "Monotonic Ms",
+      "type": "integer"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "phase": {
+      "const": "post_tick",
+      "title": "Phase",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "scope": {
+      "additionalProperties": true,
+      "title": "Scope",
+      "type": "object"
+    },
+    "serialize_us": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Serialize Us"
+    },
+    "session_id": {
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+    },
+    "sim_time": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sim Time"
+    },
+    "tick": {
+      "minimum": 0,
+      "title": "Tick",
+      "type": "integer"
+    },
+    "time_multiplier": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Time Multiplier"
+    }
+  },
+  "required": [
+    "nodes",
+    "connections",
+    "external_node_ids",
+    "schema_version",
+    "session_id",
+    "desktop_id",
+    "tick",
+    "captured_at",
+    "monotonic_ms",
+    "phase",
+    "game_version",
+    "scope",
+    "groups"
+  ],
+  "title": "SnapshotDoc",
+  "type": "object"
+}

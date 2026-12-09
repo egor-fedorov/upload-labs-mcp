@@ -1,39 +1,182 @@
-"""Build the Godot Mod Loader archive from the mod's runtime resources."""
+"""Build the self-contained Workshop ZIP with the selected Godot release templates."""
 
+import argparse
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
 from pathlib import Path
-from zipfile import ZipFile, ZipInfo
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = Path("mods-unpacked/EgorFedorov-UploadLabsMCP")
-RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".uid"}
+RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".uid", ".md"}
+GODOT_VERSION = "4.7.2"
+TPZ_SHA256 = "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011"
+TEMPLATE_URL = (
+    "https://github.com/godotengine/godot-builds/releases/download/"
+    f"{GODOT_VERSION}-stable/Godot_v{GODOT_VERSION}-stable_export_templates.tpz"
+)
+# SHA-256 of each unmodified member from the pinned upstream TPZ.
+TEMPLATES = {
+    "linux-x86_64": (
+        "linux_release.x86_64",
+        "d9f79ab89b5ae369aeed11c6052d402e8218cd503bf85b4a235f9c30c46a7c63",
+    ),
+    "windows-x86_64": (
+        "windows_release_x86_64.exe",
+        "d34d36f3be1a6c49c56525ae86469b92e4f417ddf0b43cf00dd80c385c4b0562",
+    ),
+}
 
 
-def add_member(archive: ZipFile, name: str, data: bytes) -> None:
-    # ZIP_STORED avoids compressor-version differences for these small packages.
-    entry = ZipInfo(name)
-    entry.create_system = 3
-    entry.external_attr = 0o100644 << 16
-    archive.writestr(entry, data)
+def digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def build(target: Path) -> None:
-    sources = {}
-    for path in (ROOT / MOD).rglob("*"):
-        relative = path.relative_to(ROOT / MOD)
-        if (
-            path.is_file()
-            and path.suffix in RUNTIME_SUFFIXES
-            and not any(p.startswith(".") for p in relative.parts)
-        ):
-            sources[MOD / relative] = path
-    sources[MOD / "LICENSE"] = ROOT / "LICENSE"
+def mod_version() -> str:
+    return json.loads((ROOT / MOD / "manifest.json").read_text(encoding="utf-8"))["version_number"]
+
+
+def runtime_sources() -> dict[Path, Path]:
+    return {
+        source.relative_to(ROOT): source
+        for source in (ROOT / MOD).rglob("*")
+        if source.is_file()
+        and source.suffix in RUNTIME_SUFFIXES
+        and not any(p.startswith(".") for p in source.relative_to(ROOT / MOD).parts)
+    }
+
+
+def template_files(directory: Path, work: Path) -> dict[str, Path]:
+    """Accept an official TPZ or its extracted release templates, with identical verification."""
+    if directory.is_file():
+        if digest(directory) != TPZ_SHA256:
+            raise ValueError(f"The Godot {GODOT_VERSION} template archive has an unexpected SHA-256.")
+        with ZipFile(directory) as upstream:
+            for name, _ in TEMPLATES.values():
+                with upstream.open(f"templates/{name}") as source, (work / name).open("wb") as target:
+                    shutil.copyfileobj(source, target)
+        directory = work
+    result = {}
+    for platform, (name, expected) in TEMPLATES.items():
+        path = directory / name
+        if not path.is_file() or digest(path) != expected:
+            raise ValueError(
+                f"Expected {name} with SHA-256 {expected}. Get the templates from {TEMPLATE_URL}"
+            )
+        result[platform] = path
+    return result
+
+
+def pack_program(work: Path, sources: dict[Path, Path], godot: str) -> Path:
+    cli = MOD / "native/stdio.gd"
+    if cli not in sources:
+        raise ValueError(f"Missing native companion entry point: {cli}")
+    companion = ROOT / "companion"
+    files = {
+        path.as_posix(): str(source)
+        for path, source in sources.items()
+        if path.is_relative_to(MOD / "native")
+    }
+    files.update(
+        {
+            "project.godot": str(companion / "project.godot"),
+            "main.tscn": str(companion / "main.tscn"),
+            ".godot/global_script_class_cache.cfg": str(companion / "classes.cfg"),
+        }
+    )
+    inputs = work / "inputs.json"
+    inputs.write_text(json.dumps(files), encoding="utf-8")
+    (work / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+    env = {
+        **os.environ,
+        "XDG_DATA_HOME": str(work / "data"),
+        "XDG_CONFIG_HOME": str(work / "config"),
+        "XDG_CACHE_HOME": str(work / "cache"),
+        "APPDATA": str(work / "data"),
+    }
+    version = subprocess.check_output([godot, "--version"], env=env, text=True).strip()
+    if not version.startswith(GODOT_VERSION + ".stable."):
+        raise ValueError(f"Expected Godot {GODOT_VERSION}.stable, found {version}.")
+    output = work / "analyzer.pck"
+    subprocess.run(
+        [
+            godot,
+            "--headless",
+            "--no-header",
+            "--path",
+            str(work),
+            "--script",
+            str(companion / "pack.gd"),
+            "--",
+            str(inputs),
+            str(output),
+        ],
+        env=env,
+        check=True,
+        timeout=60,
+    )
+    return output
+
+
+def build(target: Path, templates: Path, godot: str = "godot") -> None:
+    sources = runtime_sources()
     target.parent.mkdir(exist_ok=True, parents=True)
-    with ZipFile(target, "w") as archive:
-        for name, source in sorted(sources.items()):
-            add_member(archive, name.as_posix(), source.read_bytes())
+    with tempfile.TemporaryDirectory(dir=target.parent) as temp:
+        work = Path(temp).resolve()
+        binaries = template_files(templates, work)
+        pck = pack_program(work, sources, godot)
+        payload = {
+            "program.bin": pck,
+            "launch.sh": ROOT / "companion/launch.sh",
+            "MCP-LICENSE.txt": ROOT / "LICENSE",
+        }
+        for platform, binary in binaries.items():
+            payload[f"{platform}.bin"] = binary
+        for name in ("Godot-LICENSE.txt", "Godot-COPYRIGHT.txt"):
+            payload[name] = ROOT / "companion/licenses" / name
+        catalog = {
+            "format": 1,
+            "version": mod_version(),
+            "engine": GODOT_VERSION,
+            "files": {
+                name: {"size": path.stat().st_size, "sha256": digest(path)} for name, path in payload.items()
+            },
+        }
+        descriptor = work / "bundle.json"
+        descriptor.write_bytes(json.dumps(catalog, indent=2, sort_keys=True).encode() + b"\n")
+        sources[MOD / "LICENSE"] = ROOT / "LICENSE"
+        sources[MOD / "companion/bundle.json"] = descriptor
+        sources.update({MOD / "companion" / name: path for name, path in payload.items()})
+        staged_zip = work / "release.zip"
+        with ZipFile(staged_zip, "w") as archive:
+            for name, source in sorted(sources.items()):
+                entry = ZipInfo(name.as_posix())
+                entry.create_system = 3
+                entry.external_attr = 0o100644 << 16
+                # Fixed order, POSIX attributes, epoch ZIP timestamps and standard DEFLATE.
+                archive.writestr(entry, source.read_bytes(), compress_type=ZIP_DEFLATED, compresslevel=6)
+        staged_zip.replace(target)
+
+
+def add_build_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--templates",
+        type=Path,
+        required=True,
+        help=f"Official {GODOT_VERSION} TPZ or its extracted templates directory.",
+    )
+    parser.add_argument("--godot", default="godot", help="Path to the matching Godot editor executable.")
 
 
 if __name__ == "__main__":
-    output = ROOT / "dist" / f"{MOD.name}.zip"
-    build(output)
-    print(output)
+    cli = argparse.ArgumentParser(description=__doc__)
+    add_build_args(cli)
+    cli.add_argument("--out", type=Path, default=ROOT / "dist" / f"{MOD.name}.zip")
+    args = cli.parse_args()
+    build(args.out, args.templates, args.godot)
+    print(args.out)

@@ -1,0 +1,163 @@
+"""Client-side conformance scenarios for the shared native MCP implementation."""
+
+import asyncio
+import hashlib
+import json
+import os
+import shutil
+import tempfile
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+
+from mcp import Client
+from mcp.client.stdio import StdioServerParameters, stdio_client
+from test_integration import ROAMING, free_port, prepare_game, run_game, stage
+
+NATIVE = "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/stdio.gd"
+NAMES = {
+    "get_status",
+    "get_graph",
+    "get_graph_page",
+    "get_node",
+    "list_groups",
+    "snapshot",
+    "list_archives",
+    "query_graph",
+    "compare_snapshots",
+    "observe",
+    "diagnose",
+}
+
+
+def post(port, body, **headers):
+    with_conn = HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        defaults = {"Accept": "application/json, text/event-stream", "Content-Type": "application/json"}
+        with_conn.request("POST", "/mcp", body, defaults | headers)
+        reply = with_conn.getresponse()
+        return reply.status, json.loads(data) if (data := reply.read()) else None
+    finally:
+        with_conn.close()
+
+
+@unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
+class NativeMCP(unittest.IsolatedAsyncioTestCase):
+    async def test_native_transports_and_persistent_archive(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        base_url = f"http://127.0.0.1:{port}/mcp"
+        user_dir = project / ROAMING / "Upload Labs"
+        archives = user_dir / "upload-labs-mcp/archives-v2"
+
+        def stdio():
+            params = StdioServerParameters(
+                command="godot",
+                args=[
+                    "--headless",
+                    "--no-header",
+                    "--path",
+                    str(project),
+                    "--script",
+                    NATIVE,
+                    "--",
+                    "--settings",
+                    str(user_dir / "upload-labs-mcp.json"),
+                    "--archives",
+                    str(archives),
+                ],
+                env={
+                    **os.environ,
+                    "XDG_DATA_HOME": str(project / "helper"),
+                    "XDG_STATE_HOME": str(project / "state"),
+                },
+            )
+            return Client(stdio_client(params), read_timeout_seconds=12)
+
+        async def read(client, tool, **args):
+            reply = await client.call_tool(tool, args)
+            self.assertFalse(reply.is_error, reply.content)
+            self.assertEqual(reply.structured_content, json.loads(reply.content[0].text))
+            return reply.structured_content
+
+        with run_game(project, port):
+            await stage(project, "on")
+            await stage(project, "empty")
+            await stage(project, "branch")
+            url = base_url + "?client=" + "a" * 32
+            async with Client(url, read_timeout_seconds=12) as client:
+                self.assertEqual({t.name for t in (await client.list_tools()).tools}, NAMES)
+                status = await read(client, "get_status")
+                self.assertEqual((status["server_version"], status["status"]), ("0.2.0", "ready"))
+                self.assertTrue((await read(client, "list_groups"))["categories"])
+                graph = await read(client, "get_graph")
+                node = await read(client, "get_node", node_id=graph["nodes"][0]["id"])
+                self.assertEqual(node["id"], graph["nodes"][0]["id"])
+                self.assertIn("records", await read(client, "get_graph_page"))
+                base = (await read(client, "snapshot", budget="extended"))["data"]
+                ref = base["snapshot_id"]
+                summary = (await read(client, "query_graph", snapshot_id=ref))["data"]
+                self.assertEqual(summary["selected_nodes"], base["node_count"])
+                report = await read(client, "diagnose", snapshot_id=ref)
+                self.assertIn("records", report["data"])
+                watch = (await read(client, "observe", action="start", max_samples=1))["data"]
+                self.assertEqual(
+                    (await read(client, "observe", action="read", watch_id=watch["watch_id"]))["data"][
+                        "watch_id"
+                    ],
+                    watch["watch_id"],
+                )
+                saved = (
+                    await read(client, "snapshot", action="save", snapshot_id=ref, name="Native baseline")
+                )["data"]
+                archive_id = saved["archive_id"]
+                await stage(project, "disconnect")
+                comparison = (await read(client, "compare_snapshots", before=ref, capture_budget="extended"))[
+                    "data"
+                ]
+                self.assertEqual(comparison["before_id"], ref)
+                async with Client(base_url + "?client=" + "b" * 32) as other:
+                    invalid = await other.call_tool("query_graph", {"snapshot_id": ref})
+                    self.assertTrue(invalid.is_error)
+                prompt = await client.get_prompt("inspect_resources", arguments={"category": "hacking"})
+                content = prompt.messages[0].content
+                assert content.type == "text"
+                self.assertIn("hacking", content.text)
+            async with Client(base_url, mode="legacy") as older:
+                self.assertEqual((await read(older, "get_status"))["status"], "ready")
+            async with stdio() as helper:
+                self.assertEqual((await read(helper, "get_status"))["status"], "ready")
+            msg = json.dumps({"jsonrpc": "2.0", "id": 2, "method": "ping"})
+            self.assertEqual(
+                (await asyncio.to_thread(post, port, msg, Origin="https://invalid.example"))[0], 403
+            )
+            self.assertEqual(
+                (await asyncio.to_thread(post, port, '{"jsonrpc":"2.0",}'))[1]["error"]["code"], -32700
+            )
+            self.assertEqual(
+                (await asyncio.to_thread(post, port, msg, **{"MCP-Protocol-Version": "2026-07-28"}))[0], 400
+            )
+            await stage(project, "off")
+
+        async with stdio() as helper:
+            self.assertEqual((await read(helper, "get_status"))["status"], "offline")
+            self.assertEqual({t.name for t in (await helper.list_tools()).tools}, NAMES)
+            records = (await read(helper, "list_archives", query="baseline"))["data"]["records"]
+            self.assertEqual([x["archive_id"] for x in records], [archive_id])
+            opened = (await read(helper, "snapshot", action="open", archive_id=archive_id))["data"]
+            replay = (await read(helper, "query_graph", snapshot_id=opened["snapshot_id"]))["data"]
+            self.assertEqual(replay["selected_nodes"], summary["selected_nodes"])
+            for resource in (await helper.list_resources()).resources:
+                uri = str(resource.uri)
+                if uri.startswith("skill://"):
+                    text = (await helper.read_resource(uri)).contents[0].text
+                    skill = (
+                        Path(__file__).resolve().parents[1]
+                        / "src/upload_labs_mcp/skills"
+                        / uri.split("/")[2]
+                        / "SKILL.md"
+                    )
+                    self.assertEqual(
+                        hashlib.sha256(text.encode()).digest(), hashlib.sha256(skill.read_bytes()).digest()
+                    )

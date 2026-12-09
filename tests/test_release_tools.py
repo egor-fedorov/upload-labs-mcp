@@ -41,23 +41,21 @@ class ReleaseToolsTests(unittest.TestCase):
                     doc.write_text(ref.replace("0.1.0", "0.2.0"), encoding="utf-8")
                     check_links(root, "0.2.0")
 
-    def test_public_staging_requires_both_reviewed_digests(self):
+    def test_public_staging_requires_the_reviewed_self_contained_zip(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        pair = root / "pair"
-        pair.mkdir()
-        mod = pair / "EgorFedorov-UploadLabsMCP.zip"
-        wheel = pair / "upload_labs_mcp-0.1.0-py3-none-any.whl"
+        assets = root / "release"
+        assets.mkdir()
+        mod = assets / "EgorFedorov-UploadLabsMCP.zip"
+        mod_folder = Path("mods-unpacked/EgorFedorov-UploadLabsMCP")
+        (root / mod_folder).mkdir(parents=True)
+        version = {"version_number": "0.2.0"}
+        (root / mod_folder / "manifest.json").write_text(json.dumps(version), encoding="utf-8")
         with ZipFile(mod, "w") as archive:
-            archive.writestr(
-                "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json",
-                json.dumps({"version_number": "0.1.0"}),
-            )
-        with ZipFile(wheel, "w") as archive:
-            archive.writestr("upload_labs_mcp-0.1.0.dist-info/METADATA", "Version: 0.1.0\n")
-        hashes = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (mod, wheel)}
-        sums = "".join(f"{digest}  {name}\n" for name, digest in hashes.items())
-        (pair / "SHA256SUMS").write_text(sums, encoding="utf-8")
-        (root / "pyproject.toml").write_text('[project]\nversion = "0.1.0"\n', encoding="utf-8")
+            archive.writestr(f"{mod_folder.as_posix()}/manifest.json", json.dumps(version))
+            archive.writestr(f"{mod_folder.as_posix()}/companion/bundle.json", '{"version":"0.2.0"}')
+        digest = hashlib.sha256(mod.read_bytes()).hexdigest()
+        sums = f"{digest}  {mod.name}\n"
+        (assets / "SHA256SUMS").write_text(sums, encoding="utf-8")
         media = root / "docs/media"
         media.mkdir(parents=True)
         (media / "workshop-cover.jpg").write_bytes(b"preview")
@@ -65,16 +63,17 @@ class ReleaseToolsTests(unittest.TestCase):
         audit = root / "docs/rc-plan.md"
         destination = root / "workshop"
         with patch.dict(stage_workshop.__globals__, ROOT=root):
-            for name, digest in hashes.items():
-                with self.subTest(stale=name):
-                    wrong = sums.replace(digest, "0" * 64)
-                    audit.write_text(f"## Release artifacts\n{wrong}\n## Earlier\n{sums}", encoding="utf-8")
-                    with self.assertRaisesRegex(ValueError, "Reviewed release artifacts"):
-                        stage_workshop(pair, destination, public=True)
-                    self.assertFalse(destination.exists())
-            config = stage_workshop(pair, destination)
+            wrong = sums.replace(digest, "0" * 64)
+            audit.write_text(f"## Release artifacts\n{wrong}\n## Earlier\n{sums}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Reviewed release artifacts"):
+                stage_workshop(assets, destination, public=True)
+            self.assertFalse(destination.exists())
+            config = stage_workshop(assets, destination)
             self.assertIn('"visibility" "2"', config.read_text(encoding="utf-8"))
             audit.write_text(f"## Release artifacts\n{sums}", encoding="utf-8")
-            stage_workshop(pair, destination, public=True)
+            stage_workshop(assets, destination, public=True)
             self.assertIn('"visibility" "0"', config.read_text(encoding="utf-8"))
             self.assertEqual((destination / "content" / mod.name).read_bytes(), mod.read_bytes())
+            (assets / "SHA256SUMS").write_text(sums + f"{digest}  stale.whl\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "checksum file"):
+                stage_workshop(assets, destination, public=True)

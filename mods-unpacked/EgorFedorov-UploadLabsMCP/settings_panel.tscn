@@ -32,7 +32,20 @@ text = "Apply"
 [node name="ActivityTimer" type="Timer" parent="."]
 ignore_time_scale = true
 
+[node name="Endpoint" type="Label" parent="."]
+
+[node name="ClientRow" type="HFlowContainer" parent="."]
+
+[node name="Prepare" type="Button" parent="ClientRow"]
+text = "Prepare local client"
+
+[node name="Config" type="Button" parent="ClientRow"]
+text = "Copy stdio configuration"
+
 [node name="CopyRow" type="HFlowContainer" parent="."]
+
+[node name="URL" type="Button" parent="CopyRow"]
+text = "Copy MCP URL"
 
 [node name="Doctor" type="Button" parent="CopyRow"]
 text = "Copy doctor command"

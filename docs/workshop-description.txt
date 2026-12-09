@@ -1,6 +1,6 @@
 [b]“I rewired my hacking setup. Which connection did I lose?”[/b]
 
-Factory Analyzer lets your AI assistant inspect the Upload Labs factory you’re playing. On our test save, we captured a hacking group with 18 connections, disconnected one wire, and asked what changed. The assistant identified both ends of the missing connection — [b]Build Infection / Damage → Spread Infection / DamageIn[/b]. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/change.json]Read the recorded wire change (JSON)[/url] or [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/media/compare-rebuild.gif]watch the animated comparison[/url].
+Factory Analyzer lets your AI assistant inspect the Upload Labs factory you’re playing. On our test save, we captured a hacking group with 18 connections, disconnected one wire, and asked what changed. The assistant identified both ends of the missing connection — [b]Build Infection / Damage → Spread Infection / DamageIn[/b]. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/change.json]Read the recorded wire change (JSON)[/url] or [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/compare-rebuild.gif]watch the animated comparison[/url].
 
 [h1]Try these questions on your own save[/h1]
 [list]
@@ -13,8 +13,8 @@ Factory Analyzer lets your AI assistant inspect the Upload Labs factory you’re
 You can ask follow-up questions about the same snapshot while the simulation keeps running. The mod is read-only. You make every change in the game.
 
 [h1]Get connected[/h1]
-Subscribe, restart Upload Labs, and open a desktop. Turn on [b]Settings → Preferences → MCP Server[/b], then [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/README.md#install-the-mcp-companion]install the matching 0.1.0 Python companion[/url] on the same computer. Ask your questions in Claude Desktop, Cursor, VS Code, or Codex. The bridge starts disabled and listens only on your computer. Use [b]Copy doctor command[/b] in Preferences to check the connection.
+Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b] and choose [b]Copy MCP URL[/b]. Add the URL in an MCP client on this computer and ask your first question. For a stdio client or to analyze saved snapshots with the game closed, choose [b]Prepare local client[/b] and copy the generated configuration. Both modes ship in the 0.2.0 Workshop download. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/installation.md]Connection instructions[/url].
 
-Factory Analyzer is the official Workshop item for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. Tested in Upload Labs 3.0.16 on Steam/Proton. Windows companion checks use a packaged Godot test scene.
+Factory Analyzer is the official Workshop item for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. The server starts disabled and listens only on your computer.
 
 Tried it? Tell us what you asked and what you still had to check by hand. [url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3852842754]Workshop discussions[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a bug or suggest a feature[/url]
