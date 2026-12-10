@@ -128,12 +128,14 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          title="Upload Labs MCP ${TAG#v}"
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
               echo "Release $TAG is already published."
               exit 1
             fi
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "$title"
           else
-            gh release create "$TAG" dist/* --verify-tag --draft --title "$TAG" --generate-notes
+            gh release create "$TAG" dist/* --verify-tag --draft --title "$title" --generate-notes
           fi
