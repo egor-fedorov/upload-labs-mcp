@@ -4,7 +4,7 @@ extends RefCounted
 
 signal post_tick
 
-const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
+const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/graph.gd")
 const VERSION := "3.0.16"
 
 var session_id := Crypto.new().generate_random_bytes(16).hex_encode()

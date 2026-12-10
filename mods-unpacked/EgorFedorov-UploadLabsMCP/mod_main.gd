@@ -2,11 +2,12 @@ extends Node
 
 const JsonSize := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_size.gd")
 const MOD_MANIFEST := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
-const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
-const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/pager.gd")
-const CaptureClock := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_clock.gd")
-const CaptureModel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_model.gd")
-const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.tscn")
+const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/graph.gd")
+const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/pager.gd")
+const CaptureClock := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/capture_clock.gd")
+const CaptureModel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/capture_model.gd")
+const CaptureQueue := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/capture_queue.gd")
+const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/ui/settings_panel.tscn")
 const Http := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/http.gd")
 const RPC := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/rpc.gd")
 const Analytics := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
@@ -22,33 +23,28 @@ const WRITE_CHUNK := 256 * 1024
 const CAPTURE_BYTES := 8 * 1024 * 1024
 
 class Encoding:
+	var envelope: Dictionary
 	var task := -1
 	var reply := PackedByteArray()
 	func oversized(message: String) -> PackedByteArray:
 		return (JSON.stringify({"protocol": PROTOCOL, "error": {"code": "snapshot_too_large",
 			"message": message + " Narrow the capture scope."}}) + "\n").to_utf8_buffer()
 
-	func encode(envelope: Dictionary) -> void:
-		if envelope.has("result"):
-			var start := Time.get_ticks_usec()
-			if not JsonSize.fits(envelope.result, CAPTURE_BYTES):
-				reply = oversized("The frozen graph exceeds 8 MiB before serialization.")
-				return
-			var frozen := JSON.stringify(envelope.result, "", false, true)
-			var elapsed := Time.get_ticks_usec() - start
-			# Append timing after serialization so the large graph is encoded only once.
-			reply = ('{"protocol":"%s","result":' % PROTOCOL + frozen.left(-1)
-				+ ',"serialize_us":%d}}\n' % elapsed).to_utf8_buffer()
-		else:
-			envelope.protocol = PROTOCOL
-			reply = (JSON.stringify(envelope, "", false, true) + "\n").to_utf8_buffer()
+	func encode() -> void:
+		var start := Time.get_ticks_usec()
+		if not JsonSize.fits(envelope.result, CAPTURE_BYTES):
+			reply = oversized("The frozen graph exceeds 8 MiB before serialization.")
+			return
+		var frozen := JSON.stringify(envelope.result, "", false, true)
+		var elapsed := Time.get_ticks_usec() - start
+		# Append timing after serialization so the large graph is encoded only once.
+		reply = ('{"protocol":"%s","result":' % PROTOCOL + frozen.left(-1)
+			+ ',"serialize_us":%d}}\n' % elapsed).to_utf8_buffer()
 		if reply.size() > CAPTURE_BYTES:
 			reply = oversized("The encoded reply including its envelope exceeds 8 MiB.")
 
 class Client:
-	signal captured(envelope: Dictionary)
-	var frozen := {}
-	var cancellation: RefCounted
+	var capture: CaptureQueue.Request
 	var http: Http
 	var peer: StreamPeerTCP
 	var request := PackedByteArray()
@@ -56,9 +52,6 @@ class Client:
 	var sent := 0
 	var accepted := Time.get_ticks_msec()
 	var last_activity := accepted
-	var scope := {}
-	var budget := ""
-	var desktop := ""
 	var encoding: Encoding
 
 	func _init(connection: StreamPeerTCP) -> void:
@@ -67,15 +60,13 @@ class Client:
 var pager := Pager.new()
 var clock := CaptureClock.new()
 var encodings: Array[Encoding] = []
-var tickets: Array[Client] = []
+var captures := CaptureQueue.new()
+var native_waiters := 0
 var rpc: RPC
-var last_capture_frame := -1
 var last_request_ms := -1
 var mod_version: String
 var listener := TCPServer.new()
 var clients: Array[Client] = []
-
-
 var port := DEFAULT_PORT
 var startup_error := ""
 
@@ -173,56 +164,25 @@ func _attach_panel(container) -> void:
 		return
 	var panel = SettingsPanel.instantiate()
 	container.add_child(panel)
+	panel.settings_requested.connect(_apply_panel.bind(panel))
+	panel.refresh_requested.connect(_refresh_panel.bind(panel))
+	panel.activity_requested.connect(func(): panel.show_activity(last_request_ms))
 	panel.configure(mod_version, SETTINGS_FILE)
-	panel.get_node("ActivityTimer").timeout.connect(func(): panel.show_activity(last_request_ms))
-	var links: Node = container.get_node_or_null("Links")
+	var links := container.get_node_or_null("Links") as Node
 	if links:
 		container.move_child(panel, links.get_index())
-	var toggle: CheckButton = panel.get_node("Enabled")
-	var field: LineEdit = panel.get_node("PortRow/Port")
-	field.text = str(port)
-	toggle.set_pressed_no_signal(listener.is_listening())
-	toggle.toggled.connect(func(on: bool): _apply_panel(panel, on, on))
-	panel.get_node("PortRow/Apply").pressed.connect(func(): _apply_panel(panel, toggle.button_pressed, true))
-	field.text_submitted.connect(func(_text: String): _apply_panel(panel, toggle.button_pressed, true))
-	panel.visibility_changed.connect(func():
-		if panel.is_visible_in_tree():
-			field.text = str(port)
-			toggle.set_pressed_no_signal(listener.is_listening())
-			_show_error(panel, startup_error)
-	)
-	_show_error(panel, startup_error)
+	_refresh_panel(panel)
 
 
-func _apply_panel(panel: Node, enabled: bool, read_port: bool) -> void:
-	var toggle: CheckButton = panel.get_node("Enabled")
-	var field: LineEdit = panel.get_node("PortRow/Port")
-	var new_port := port
-	var message := ""
-	if read_port:
-		var value := field.text.strip_edges()
-		if not value.is_valid_int() or value.to_int() < 1 or value.to_int() > 65535:
-			message = "Enter a port from 1 to 65535."
-		else:
-			new_port = value.to_int()
-	if message.is_empty():
-		message = _configure(enabled, new_port)
-	if message.is_empty():
-		field.text = str(port)
-	elif listener.is_listening():
-		message += " Listening on port %d." % port
-	toggle.set_pressed_no_signal(listener.is_listening())
-	_show_error(panel, message)
-
-
-func _show_error(panel: Node, message: String) -> void:
-	var status_label: Label = panel.get_node("Status")
-	status_label.text = "Listening on 127.0.0.1:%d" % port if listener.is_listening() else "Bridge disabled"
+func _refresh_panel(panel: Node) -> void:
+	panel.show_settings(listener.is_listening(), port, startup_error)
 	panel.show_activity(last_request_ms)
-	panel.show_endpoint(port)
-	var label: Label = panel.get_node("Error")
-	label.text = message
-	label.visible = not message.is_empty()
+
+
+func _apply_panel(enabled: bool, new_port: int, panel: Node) -> void:
+	var message := _configure(enabled, new_port)
+	panel.show_settings(listener.is_listening(), port, message)
+	panel.show_activity(last_request_ms)
 
 
 func _process(_delta: float) -> void:
@@ -234,14 +194,7 @@ func _process(_delta: float) -> void:
 	pager.maintain(get_tree(), now)
 	clock.sync(get_tree())
 	clock.advance_index()
-	for ticket in tickets.duplicate():
-		if ticket.cancellation and ticket.cancellation.is_cancelled():
-			ticket.frozen = _error("cancelled", "Snapshot request cancelled.")
-		elif ticket.frozen.is_empty() and now - ticket.last_activity > 2000:
-			ticket.frozen = _error("consistency_unavailable", "No verified simulation tick arrived before the deadline.")
-		if not ticket.frozen.is_empty():
-			tickets.erase(ticket)
-			ticket.captured.emit(ticket.frozen)
+	captures.deliver(now, clock.desktop_id)
 	if rpc:
 		rpc.pump()
 	for i in range(encodings.size() - 1, -1, -1):
@@ -249,11 +202,15 @@ func _process(_delta: float) -> void:
 		if WorkerThreadPool.is_task_completed(work.task):
 			WorkerThreadPool.wait_for_task_completion(work.task)
 			work.task = -1
+			work.envelope = {}
 			encodings.remove_at(i)
 	for i in range(clients.size() - 1, -1, -1):
 		var client := clients[i]
 		var timeout := 10000 if client.http and client.http.pending else IDLE_MS
 		if now - client.last_activity > timeout or not _service(client, now):
+			if client.capture:
+				captures.discard(client.capture)
+				client.capture = null
 			if client.http:
 				client.http.disconnected = true
 				if client.http.pending:
@@ -273,13 +230,8 @@ func _service(client: Client, now: int) -> bool:
 			return true
 		client.reply = client.encoding.reply
 		client.encoding = null
-	elif not client.scope.is_empty():
-		if client.desktop != clock.desktop_id:
-			_reply(client, _error("stale_session", "The desktop changed while waiting for a tick."))
-		elif now - client.last_activity > 2000:
-			_reply(client, _error("consistency_unavailable", "No verified simulation tick arrived before the deadline."))
-		else:
-			return true
+	elif client.capture:
+		return true
 	if client.reply.is_empty():
 		if now - client.accepted > IDLE_MS:
 			return false
@@ -337,49 +289,31 @@ func _legacy_input(client: Client, now: int) -> bool:
 
 
 func _reply(client: Client, response: Dictionary) -> void:
-	client.scope = {}
-	response.protocol = PROTOCOL
-	client.reply = (JSON.stringify(response, "", false, true) + "\n").to_utf8_buffer()
+	var envelope := response.duplicate()
+	envelope.protocol = PROTOCOL
+	client.reply = (JSON.stringify(envelope, "", false, true) + "\n").to_utf8_buffer()
 
 
 func _capture_waiting() -> void:
-	if encodings.size() >= 2 or Engine.get_process_frames() == last_capture_frame:
+	if encodings.size() < 2:
+		captures.capture_waiting(clock, get_tree())
+
+
+func _encode_capture(response: Dictionary, client: Client) -> void:
+	client.capture = null
+	if response.has("error"):
+		_reply(client, response)
 		return
-	var first: Client
-	for client in clients + tickets:
-		if client.cancellation and client.cancellation.is_cancelled():
-			continue
-		if not client.scope.is_empty() and (first == null or client.last_activity < first.last_activity):
-			first = client
-	if first == null:
-		return
-	last_capture_frame = Engine.get_process_frames()
-	var start := Time.get_ticks_usec()
-	clock.sync(get_tree())
-	var issue := clock.post_tick_issue()
-	var response: Dictionary
-	if first.desktop != clock.desktop_id:
-		response = _error("stale_session", "The desktop changed while waiting for a tick.")
-	elif not issue.is_empty():
-		response = {"error": issue}
-	else:
-		response = CaptureModel.new().capture(clock.indexed_windows, first.scope, first.budget,
-			clock.stamp(), clock.frames(), start)
-	var scope := first.scope
-	var work: Encoding
-	for client in clients + tickets:
-		if client.scope != scope or client.budget != first.budget or client.desktop != first.desktop:
-			continue
-		client.scope = {}
-		if client.peer == null:
-			# Resume MCP consumers after the stock timer callback has returned.
-			client.frozen = response
-		else:
-			if work == null:
-				work = Encoding.new()
-				work.task = WorkerThreadPool.add_task(work.encode.bind(response.duplicate(false)))
-				encodings.append(work)
+	# All raw clients in the batch share the same frozen envelope and encoding.
+	for work in encodings:
+		if is_same(response, work.envelope):
 			client.encoding = work
+			return
+	var work := Encoding.new()
+	work.envelope = response
+	work.task = WorkerThreadPool.add_task(work.encode)
+	encodings.append(work)
+	client.encoding = work
 
 
 func _native_live(method: String, params: Dictionary, cancellation: RefCounted = null) -> Dictionary:
@@ -387,15 +321,18 @@ func _native_live(method: String, params: Dictionary, cancellation: RefCounted =
 	request.method = method
 	if method != "capture_snapshot":
 		return _handle(request)
-	if tickets.size() >= MAX_CLIENTS:
+	if native_waiters >= MAX_CLIENTS:
 		return _error("capture_busy", "Too many pending snapshot requests.")
-	var ticket := Client.new(null)
+	var ticket := CaptureQueue.Request.new()
 	ticket.cancellation = cancellation
-	var immediate := _handle(request, ticket)
+	clock.sync(get_tree())
+	var immediate := captures.enqueue(ticket, request, clock)
 	if not immediate.is_empty():
 		return immediate
-	tickets.append(ticket)
-	return await ticket.captured
+	native_waiters += 1
+	var response: Dictionary = await ticket.completed
+	native_waiters -= 1
+	return response
 
 
 func _dispatch(line: String, client: Client = null) -> Dictionary:
@@ -405,10 +342,20 @@ func _dispatch(line: String, client: Client = null) -> Dictionary:
 	var request: Dictionary = json.data
 	if request.get("protocol") != PROTOCOL:
 		return _error("protocol_mismatch", "Unsupported Upload Labs bridge protocol.")
-	return _handle(request, client)
+	if request.get("method") == "capture_snapshot":
+		if client == null:
+			return _error("consistency_unavailable", "Schedule capture at the next simulation tick.")
+		clock.sync(get_tree())
+		var ticket := CaptureQueue.Request.new()
+		var immediate := captures.enqueue(ticket, request, clock)
+		if immediate.is_empty():
+			client.capture = ticket
+			ticket.completed.connect(_encode_capture.bind(client), CONNECT_ONE_SHOT)
+		return immediate
+	return _handle(request)
 
 
-func _handle(request: Dictionary, client: Client = null) -> Dictionary:
+func _handle(request: Dictionary) -> Dictionary:
 	var windows: Node = Graph.active_windows(get_tree())
 	match request.get("method"):
 		"get_status":
@@ -430,20 +377,6 @@ func _handle(request: Dictionary, client: Client = null) -> Dictionary:
 			}}
 		"get_resource_info":
 			return CaptureModel.resource_info(get_tree().root.get_node_or_null("Data"), request.get("resource_id"))
-		"capture_snapshot":
-			clock.sync(get_tree())
-			var issue := clock.issue()
-			if not issue.is_empty():
-				return {"error": issue}
-			var scope := CaptureModel.scope_of(request)
-			if scope.has("error"):
-				return scope
-			if client == null:
-				return _error("consistency_unavailable", "Schedule capture at the next simulation tick.")
-			client.scope = scope
-			client.budget = request.get("budget", "normal")
-			client.desktop = clock.desktop_id
-			return {}
 		"get_graph_page":
 			return pager.page(windows, request)
 		"get_graph", "get_node", "list_groups", "get_filtered_graph", "get_detailed_graph":
@@ -481,9 +414,7 @@ func _stop_listening() -> void:
 	for client in clients:
 		if client.http:
 			client.http.disconnected = true
-	for ticket in tickets.duplicate():
-		tickets.erase(ticket)
-		ticket.captured.emit(_error("disabled", "The MCP listener closed."))
+	captures.close()
 	if rpc:
 		rpc.close()
 		rpc = null
