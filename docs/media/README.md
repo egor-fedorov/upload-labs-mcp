@@ -18,9 +18,9 @@ The third gallery image lists all 11 tools in 0.2.0. Each bullet names a tool, w
 
 The [gallery layout](workshop/gallery.html) has three slides. To reproduce their PNGs, open `#before`, `#after` or `#tools` in Chromium with Fira Sans and DejaVu Sans Mono installed. Capture the viewport at 1440 × 810, device scale factor 1 and 100% zoom.
 
-## Repeat the capture
+## Reproduce the original 0.1.0 screenshots
 
-Use the ZIP and installed wheel on a licensed Steam/Proton test machine with a populated hacking desktop. In the following command, set `MOD_ZIP` to the ZIP and `MCP_SERVER` to the wheel’s console executable. Run it from a Python environment containing the MCP SDK and an available graphical display. Gamescope provides a private virtual display on the reference system.
+These two screenshots were recorded with the 0.1.0 Python companion. To repeat that developer test on Steam/Proton, set `MOD_ZIP` to the 0.1.0 mod ZIP and `MCP_SERVER` to the installed wheel’s console executable. Use a populated hacking desktop and a Python environment containing the MCP SDK. Gamescope supplies the test display. [0.1.0 release artifacts](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0)
 
 ```bash
 gamescope --backend headless -w 1280 -h 720 -W 1280 -H 720 -- \

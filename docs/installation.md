@@ -2,17 +2,15 @@
 
 ## Install the mod
 
-The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam delivers updates to subscribers. For a manual installation, download the ZIP from the [0.2.0 release](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.2.0). [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
+The same ZIP contains the in-game server and optional local clients for x86-64 Windows and Linux.
 
-1. Subscribe in Workshop, or put the intact release ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
+1. Subscribe in Steam Workshop for automatic updates. For a manual install, place the intact ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation. Keep one copy of the mod active. [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the 0.2.0 ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.2.0/EgorFedorov-UploadLabsMCP.zip)
 2. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**. The initial port is `37689`. Enter a port from 1 to 65535 and use **Apply** or **Enter** to save a change.
 3. Choose the connection that your MCP client supports. Both run on the computer with the game. A direct connection opens a local URL while the game runs. The optional stdio client starts on demand and can read saved archives after the game exits.
 
 ## Direct HTTP connection
 
-Choose **Copy MCP URL** in Preferences and paste the complete value into your client as a Streamable HTTP server. Each press generates a fresh workspace key for that client’s cursors, snapshots and observations. Keep the saved URL across connections. Paste a separately copied URL into each additional client. The plain URL shown in Preferences, such as `http://127.0.0.1:37689/mcp`, uses a shared local workspace. Each URL stops accepting connections when the listener is disabled or the game closes.
-
-Replace `PASTE_COPIED_URL` in the examples with the whole URL from Preferences. Keep the quotes around it. Run the client on the same computer as the game.
+Choose **Copy MCP URL** in Preferences. In the examples below, replace `PASTE_COPIED_URL` with that entire URL and keep the quotes. Run the client on the same computer as the game. Each press generates a separate workspace for that client’s cursors, snapshots and observations. Keep the registered URL across connections and copy a fresh one for each additional client. The plain address shown in Preferences uses a shared workspace. The endpoint is available while the game and its listener are running.
 
 ### Codex CLI
 
@@ -107,7 +105,7 @@ Close the game, let Steam update the Workshop item or replace the manual ZIP, th
 
 ### Switch from the 0.1.0 Python companion
 
-The old companion can still use the legacy bridge. Steam updates the mod in the game. Your assistant keeps its existing launch command until you change its registration.
+The old Python companion can still use the legacy bridge. Steam updates the mod in the game. Your assistant keeps its existing launch command until you change its registration. [Original 0.1.0 installation](https://pypi.org/project/upload-labs-mcp/0.1.0/)
 
 1. In the loaded desktop, keep **MCP Server** enabled. Choose **Copy MCP URL** for a direct connection, or **Prepare local client** and **Copy stdio configuration** for offline archive access.
 2. In your assistant’s MCP settings, replace the `upload_labs` entry that runs `uvx upload-labs-mcp@0.1.0` or the executable in your Python environment. If you used the 0.1.0 CLI instructions, first run `codex mcp remove upload_labs` or `claude mcp remove upload_labs --scope user` in the corresponding client’s terminal. Then register the copied URL under the same name. For a JSON configuration, replace just the old `upload_labs` object with the new HTTP or stdio entry. [HTTP setup by client](#direct-http-connection) · [Bundled stdio setup](#stdio-offline-archives-and-doctor)
@@ -136,4 +134,4 @@ UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc/EgorFedorov-UploadLabsMCP.zip" \
   uv run --locked python -m unittest discover -s tests -p test_packaged_client.py -v
 ```
 
-The build builds both packs and the complete ZIP twice, compares SHA-256 and writes the verified ZIP and `SHA256SUMS`. The package gate mounts this ZIP through Godot, prepares the host client, runs doctor, exchanges live JSON-RPC messages over inherited OS pipes and checks EOF shutdown. The official MCP SDK then reopens a Python archive, checks a named resource and reads a new archive in a fresh native process. Release CI repeats the check on Windows and Linux. Publishing uses the reviewed artifact. [Release procedure](launch.md)
+The build script creates both packs and the complete ZIP twice, compares SHA-256 and writes the verified ZIP and `SHA256SUMS`. The package gate mounts this ZIP through Godot, prepares the host client, runs doctor, exchanges live JSON-RPC messages over inherited OS pipes and checks EOF shutdown. The official MCP SDK then reopens a Python archive, checks a named resource and reads a new archive in a fresh native process. Release CI repeats the check on Windows and Linux. Publishing uses the reviewed artifact. [Release procedure](launch.md)
