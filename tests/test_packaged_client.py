@@ -7,13 +7,33 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
+from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 MOD = "mods-unpacked/EgorFedorov-UploadLabsMCP"
 PACKAGE = os.environ.get("UPLOAD_LABS_TEST_MOD_ZIP")
+
+
+@contextmanager
+def installed_client_directory():
+    path = Path(tempfile.mkdtemp(prefix="upload-labs-client-"))
+    try:
+        yield path
+    finally:
+        # Windows can briefly retain the executable mapping after process exit.
+        deadline = time.monotonic() + 5
+        while True:
+            try:
+                shutil.rmtree(path)
+                break
+            except PermissionError as exc:
+                if getattr(exc, "winerror", None) != 32 or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
 
 
 class Profile:
@@ -127,7 +147,7 @@ class InstallerTests(unittest.TestCase):
 )
 class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
     def test_existing_registration_follows_verified_upgrade_and_rollback(self):
-        path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = self.enterContext(installed_client_directory())
         profile = Profile(path)
         assert PACKAGE is not None
         original = profile.install(Path(PACKAGE))["config"]
@@ -186,7 +206,7 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
         from upload_labs_mcp.contracts import SnapshotDoc
         from upload_labs_mcp.history import History
 
-        path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        path = self.enterContext(installed_client_directory())
         profile = Profile(path)
         assert PACKAGE is not None
         cfg = profile.install(Path(PACKAGE))["config"]
@@ -237,7 +257,7 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
                 self.assertTrue(any(row.get("resource") == "chips" for row in resource["records"]), resource)
 
     async def test_real_stdio_pipes_eof_doctor_and_game_offline(self):
-        base = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        base = self.enterContext(installed_client_directory())
         # Spaces, Unicode and shell metacharacters must survive the literal argv configuration.
         directory = base / "Factory & user's Ю"
         directory.mkdir()
