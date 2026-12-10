@@ -95,8 +95,9 @@ class TickAdapter(unittest.IsolatedAsyncioTestCase):
             await self.capture()
         await stage(self.project, "deferred_writer")
         self.assertIn("deferred", (await request_at(self.port, "get_status"))["adapter_message"])
-        with self.assertRaisesRegex(WireError, "consistency_unavailable"):
-            await self.capture(detail="compact")
+        for budget in ("normal", "extended"):
+            with self.subTest(budget=budget), self.assertRaisesRegex(WireError, "consistency_unavailable"):
+                await self.capture(detail="compact", budget=budget)
         await stage(self.project, "timer_off")
         with self.assertRaisesRegex(WireError, "consistency_unavailable"):
             await self.capture()
