@@ -12,25 +12,61 @@ The 0.2.0 Workshop ZIP contains the game server and optional local clients for x
 
 Choose **Copy MCP URL** in Preferences and paste the complete value into your client as a Streamable HTTP server. Each press generates a fresh workspace key for that client’s cursors, snapshots and observations. Keep the saved URL across connections. Paste a separately copied URL into each additional client. The plain URL shown in Preferences, such as `http://127.0.0.1:37689/mcp`, uses a shared local workspace. Each URL stops accepting connections when the listener is disabled or the game closes.
 
-For example, a VS Code user MCP configuration accepts the following shared URL. Use your copied URL in the `url` field for an individual workspace.
+Replace `PASTE_COPIED_URL` in the examples with the whole URL from Preferences. Keep the quotes around it. Run the client on the same computer as the game.
+
+### Codex CLI
+
+Run this in a terminal, then open Codex and use `/mcp` to see the registered server. [Codex MCP guide](https://developers.openai.com/codex/mcp/)
+
+```sh
+codex mcp add upload_labs --url "PASTE_COPIED_URL"
+```
+
+### Claude Code
+
+Register the server for your user account, then use `/mcp` in Claude Code to check the connection. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
+
+```sh
+claude mcp add --transport http --scope user upload_labs "PASTE_COPIED_URL"
+```
+
+### VS Code
+
+In the Command Palette, run **MCP: Add Server**, choose **HTTP**, paste the URL and enter `upload_labs` as the name. Choose the user configuration to use it across projects. To configure it manually, merge the entry below into the `servers` object of your user MCP configuration. [VS Code MCP setup](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [Configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 
 ```json
 {
   "servers": {
     "upload_labs": {
       "type": "http",
-      "url": "http://127.0.0.1:37689/mcp"
+      "url": "PASTE_COPIED_URL"
     }
   }
 }
 ```
 
-Claude Code users can register the URL with `claude mcp add --transport http --scope user upload_labs 'http://127.0.0.1:37689/mcp'`. Replace the quoted URL with the one from Preferences. Load a desktop and ask the client to call `get_status()`, then `list_groups()`. A cloud-hosted connector cannot reach the game’s loopback interface. [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) · [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
+### Cursor
+
+Open `.cursor/mcp.json` in your home directory for all projects, or in your project directory for that project. Create the file with the example below, or add `upload_labs` to the existing `mcpServers` object. [Cursor MCP configuration](https://cursor.com/docs/context/mcp)
+
+```json
+{
+  "mcpServers": {
+    "upload_labs": {
+      "url": "PASTE_COPIED_URL"
+    }
+  }
+}
+```
+
+### Check the first connection
+
+With the game desktop open, ask your assistant: “Use upload_labs to call get_status. If it is ready, use list_groups to count my hacking nodes.” Expect `ready` and the count for the current desktop. If the connection fails, compare the client URL with the listening port in Preferences. [Connection diagnostics](#diagnose-a-failed-connection)
 
 ## Stdio, offline archives and doctor
 
 1. In Preferences click **Prepare local client**. This explicitly copies and verifies the bundled program, the host’s Godot runtime and its license notices into a host-specific directory under the game profile’s `upload-labs-mcp/clients`. Wait for **Local client ready**. The mod starts no helper during installation.
-2. Click **Copy stdio configuration**. Merge its `upload_labs` entry into the client’s `mcpServers` configuration. Claude Desktop uses **Settings → Developer → Edit Config**. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"`. Preserve each array element as one argument so spaces and Unicode in the profile path survive. Restart or reload the configured server. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+2. Click **Copy stdio configuration**. In **Claude Desktop on Windows**, open **Settings → Developer → Edit Config**, add the copied `upload_labs` entry under `mcpServers`, save, then fully quit and reopen Claude Desktop. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"` and restart the configured server. Preserve each array element as one argument so spaces and Unicode in the profile path survive. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 3. Click **Copy doctor command**. Run it in PowerShell on Windows or a shell on Linux. Append `--json` for the machine-readable report. The output includes the runtime and server versions, the selected settings and archive paths, endpoint or connection stage, and the next action. A ready desktop exits with 0. The game can be closed when diagnosing the connection, reading resources and prompts, listing archives or reopening an archive for analysis.
 
 On Windows the client launches the bundled EXE directly. Under Proton the mod prepares the Linux executable and translates the active game’s profile to the host filesystem. On Linux and Proton the generated command invokes `/bin/sh` with the packaged launcher and a literal executable path. The launcher sets the user's execute permission if necessary and replaces itself with the Godot process. A filesystem mounted `noexec` can still serve direct HTTP. Use a Steam library on an executable filesystem for the local client.

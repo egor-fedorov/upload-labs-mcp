@@ -4,7 +4,8 @@
 
 1. Build on a release branch with the pinned export templates. Run `uv run --managed-python --python 3.11.16 --no-project python scripts/build_rc.py --templates /path/to/templates --out dist/rc-0.2.0`. Keep the ZIP and SHA256SUMS from the same build.
 2. Run the tests on the extracted release artifact. Read the native Linux and Windows reports, copied Steam/Proton profile test and the measurements in the candidate record. A clean native Windows Steam installation is a separate manual check. [Verification gates](rc-0.2.0.md)
-3. Check Workshop copy, media and versioned links against the candidate commit. Ask the maintainer to audit the candidate and approve publication.
+3. Check Workshop copy, media and versioned links against the candidate commit. Write player-facing changes and upgrade instructions in `docs/workshop-notes/<version>.txt`. The staging script reads the file matching the ZIP version for Steam’s **Change Notes** tab. [0.2.0 change notes](workshop-notes/0.2.0.txt)
+   Ask the maintainer to audit the candidate and approve publication.
 4. After approval, set the release date and record the verified artifact checksum. Rebuild and recheck if a packaged file changes.
 
 ## Publish the reviewed ZIP

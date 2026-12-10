@@ -11,15 +11,29 @@ Factory Analyzer lets you ask your AI assistant about the factory you have open 
 [/list]
 
 [h1]Connect your assistant[/h1]
-Subscribe, restart Upload Labs and open a desktop. Go to [b]Settings → Preferences → MCP Server[/b], enable it and choose [b]Copy MCP URL[/b]. Add the URL to a local MCP client such as VS Code or Codex. Ask: “How many hacking nodes are on my desktop?”
+Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b]. Version 0.2.0 includes everything the mod needs to connect to an assistant on this computer.
 
-For a stdio client or to inspect saved snapshots after closing the game, choose [b]Prepare local client[/b] and copy its configuration. Both connection modes are included in the 0.2.0 download. No Python installation is needed. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/installation.md]Setup and troubleshooting[/url].
+For Codex, Claude Code, VS Code or Cursor, choose [b]Copy MCP URL[/b]. Replace PASTE_COPIED_URL below with the entire value, including its workspace key. Keep the quotes. Copy a fresh URL for each additional client.
+
+[b]Codex CLI[/b] — run in a terminal:
+[code]codex mcp add upload_labs --url "PASTE_COPIED_URL"[/code]
+[b]Claude Code[/b] — run in a terminal:
+[code]claude mcp add --transport http --scope user upload_labs "PASTE_COPIED_URL"[/code]
+[b]VS Code[/b] — open the Command Palette, run [b]MCP: Add Server[/b], choose [b]HTTP[/b], paste the URL and name the server [b]upload_labs[/b].
+
+[b]Cursor[/b] — open .cursor/mcp.json in your home directory and add this entry under [b]mcpServers[/b]. The setup guide below has the full JSON for a new file.
+[code]"upload_labs": { "url": "PASTE_COPIED_URL" }[/code]
+[b]Claude Desktop (Windows)[/b] — choose [b]Prepare local client[/b] in the game, then [b]Copy stdio configuration[/b]. Open [b]Settings → Developer → Edit Config[/b] in Claude Desktop, merge the copied entry into mcpServers and fully quit and reopen the app.
+
+In your assistant, ask “Use upload_labs to check the connection and count my hacking nodes.” A loaded desktop should return [b]ready[/b] and the count from your save. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/installation.md]Full configuration examples and connection troubleshooting[/url].
 
 [h1]Tools your assistant can use[/h1]
 [list]
-[*][b]snapshot[/b] captures a group at one simulation tick. [b]compare_snapshots[/b] shows what changed between two captures.
-[*][b]query_graph[/b] finds nodes, traces suppliers and consumers, and identifies wires crossing a group boundary.
-[*][b]observe[/b] collects a limited series of samples. [b]diagnose[/b] explains supported findings and shows the readings behind them.
+[*][b]get_status[/b] checks whether the desktop is ready. [b]list_groups[/b] lists categories and player-created groups to inspect. [b]get_node[/b] shows one machine’s ports, resources and connected endpoints.
+[*][b]snapshot[/b] captures nodes, ports and wiring together after one simulation tick. Save a named baseline before editing. [b]list_archives[/b] finds it again, including after the game closes when using the bundled local client.
+[*][b]query_graph[/b] follows a resource upstream to suppliers or downstream to consumers. Ask for the path between two nodes or just the wires crossing a group boundary. Reuse the same snapshot to explore either end.
+[*][b]compare_snapshots[/b] compares a baseline with a later capture of the same selection on the same desktop and session. See added or removed wires alongside changes to pause state and port readings.
+[*][b]observe[/b] samples a selection for a limited time and reports missed samples. [b]diagnose[/b] can show which unpaused machine was short of a recipe input, how much it had and how much it needed at the sampled tick.
 [/list]
 [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]All 11 tools and worked examples[/url]
 
