@@ -112,7 +112,15 @@ The old companion can still use the legacy bridge. Steam updates the mod in the 
 1. In the loaded desktop, keep **MCP Server** enabled. Choose **Copy MCP URL** for a direct connection, or **Prepare local client** and **Copy stdio configuration** for offline archive access.
 2. In your assistant’s MCP settings, replace the `upload_labs` entry that runs `uvx upload-labs-mcp@0.1.0` or the executable in your Python environment. If you used the 0.1.0 CLI instructions, first run `codex mcp remove upload_labs` or `claude mcp remove upload_labs --scope user` in the corresponding client’s terminal. Then register the copied URL under the same name. For a JSON configuration, replace just the old `upload_labs` object with the new HTTP or stdio entry. [HTTP setup by client](#direct-http-connection) · [Bundled stdio setup](#stdio-offline-archives-and-doctor)
 3. Restart the assistant. This ends its old stdio process. If you launched a separate companion in a terminal, stop that instance with Ctrl+C. With a game desktop open, call `get_status()` through the new registration and check for `ready`.
-4. The recommended `uvx` setup needs no uninstall. If you installed the wheel in a dedicated environment, removing that environment after verification is optional. Keep the saved snapshot files in their original directory so the bundled local client can discover them. [Archive paths](#paths-and-precedence)
+4. Once the new connection works, use the matching cleanup step below. To remove the Python server without replacing it, remove the old registration and restart the assistant before cleaning up.
+
+| How you installed 0.1.0 | How to remove the Python companion |
+| --- | --- |
+| The recommended `uvx upload-labs-mcp@0.1.0` command | Removing the registration completes the uninstall. The assistant used `uvx` to launch the companion on demand. |
+| Wheel in the original guide’s `.venv` | Open a terminal in the folder containing that specific `.venv` and run `uv pip uninstall --python .venv upload-labs-mcp` on Windows or Linux. For a different environment, replace `.venv` with its quoted absolute path. |
+| Persistent tool installed with `uv tool install` | Run `uv tool uninstall upload-labs-mcp`. |
+
+Keep the saved snapshot files in their original directory so the bundled client can find them. [Archive paths](#paths-and-precedence) · [uv package removal](https://docs.astral.sh/uv/pip/packages/#uninstalling-a-package) · [uv tool commands](https://docs.astral.sh/uv/reference/cli/#uv-tool-uninstall)
 
 ### Remove the mod
 

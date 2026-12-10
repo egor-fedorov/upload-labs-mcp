@@ -4,8 +4,15 @@ Factory Analyzer 0.2.0
 • Inspect saved snapshots after closing the game. Choose Prepare local client for the bundled Windows or Linux x86-64 client, then Copy stdio configuration. You can reopen a baseline, trace its resources and check its findings offline.
 • Give each assistant its own snapshot and observation history by copying a separate URL for each client. Preferences also shows which port is listening if a port change fails.
 
-Already using the 0.1.0 Python server?
-Your existing setup still works. When you want to switch:
-1. In your assistant’s MCP settings, find the upload_labs entry that launches “uvx upload-labs-mcp@0.1.0” or an upload-labs-mcp executable from a Python environment. Replace that entry with the HTTP server from Copy MCP URL, or use Copy stdio configuration for the bundled offline client.
-2. Restart your assistant to stop the old Python server and load the new connection. If you also started the old server in a terminal, stop that instance with Ctrl+C. Leave MCP Server enabled in the game. With a desktop open, ask the assistant to call get_status and check for “ready”.
-3. If you used uvx, there is nothing to uninstall. If you installed the companion in a dedicated Python environment, you can remove that environment after the check. Keep your saved snapshot files. The bundled local client can reopen them.
+How to remove the 0.1.0 Python server
+The old companion still works if you prefer to keep it. To switch, remove its registration before adding the new one under the same name. Look for upload_labs with a command that launches uvx or the old Python executable.
+• Codex CLI: run codex mcp remove upload_labs
+• Claude Code: if you followed the 0.1.0 user-scope setup, run claude mcp remove upload_labs --scope user
+• Claude Desktop, Cursor or VS Code: remove just the old upload_labs entry from the app’s MCP configuration.
+
+Register the URL from Copy MCP URL or the configuration from Copy stdio configuration, then restart your assistant. If you also started the Python server in a terminal, stop that instance with Ctrl+C. Keep MCP Server enabled in the game, load a desktop and ask the assistant to call get_status. Once it reports “ready”, clean up according to your original install:
+• Ran uvx upload-labs-mcp@0.1.0? Removing the old registration is enough. uvx launched the companion on demand.
+• Installed the wheel in .venv? From the original install folder that contains that .venv, run: uv pip uninstall --python .venv upload-labs-mcp
+• Used uv tool install? Run: uv tool uninstall upload-labs-mcp
+
+Keep your saved snapshot files. The bundled local client can reopen them.
