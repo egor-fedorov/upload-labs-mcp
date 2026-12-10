@@ -1,13 +1,23 @@
 extends VBoxContainer
 
+signal settings_requested(enabled: bool, port: int)
+signal refresh_requested
+signal activity_requested
+
 const Installer := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/client_installer.gd")
 
 var client := Installer.new()
 var installing: Thread
 var endpoint := ""
+var listening := false
+var current_port: int
 
 
 func configure(version: String, settings_file: String) -> void:
+	$Enabled.toggled.connect(func(on: bool): _request_settings(on, on))
+	$PortRow/Apply.pressed.connect(func(): _request_settings($Enabled.button_pressed, true))
+	$PortRow/Port.text_submitted.connect(func(_value: String): _request_settings($Enabled.button_pressed, true))
+	$ActivityTimer.timeout.connect(func(): activity_requested.emit())
 	$Title.text = "MCP Server  v%s" % version
 	var host_path := Installer.host_path(ProjectSettings.globalize_path(settings_file))
 	var path_button: Button = $CopyRow/SettingsPath
@@ -24,6 +34,30 @@ func configure(version: String, settings_file: String) -> void:
 	visibility_changed.connect(_refresh_timer)
 	_refresh_timer()
 	set_process(false)
+
+
+func show_settings(enabled: bool, port: int, message: String) -> void:
+	listening = enabled
+	current_port = port
+	$Enabled.set_pressed_no_signal(enabled)
+	$PortRow/Port.text = str(port)
+	$Status.text = "Listening on 127.0.0.1:%d" % port if enabled else "Bridge disabled"
+	show_endpoint(port)
+	if not message.is_empty() and enabled:
+		message += " Listening on port %d." % port
+	$Error.text = message
+	$Error.visible = not message.is_empty()
+
+
+func _request_settings(enabled: bool, read_port: bool) -> void:
+	var port := current_port
+	if read_port:
+		var value: String = $PortRow/Port.text.strip_edges()
+		if not value.is_valid_int() or value.to_int() < 1 or value.to_int() > 65535:
+			show_settings(listening, current_port, "Enter a port from 1 to 65535.")
+			return
+		port = value.to_int()
+	settings_requested.emit(enabled, port)
 
 
 static func settings_path(game_path: String, compatdata: String) -> String:
@@ -83,6 +117,7 @@ func show_activity(last_request_ms: int) -> void:
 
 func _refresh_timer() -> void:
 	if is_visible_in_tree():
+		refresh_requested.emit()
 		$ActivityTimer.start()
 	else:
 		$ActivityTimer.stop()

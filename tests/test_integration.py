@@ -384,7 +384,21 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         rejected = await stage(project, f"apply {port}")
                         self.assertTrue(rejected["error"])
                         self.assertTrue(rejected["enabled"])
+                        self.assertEqual(rejected["port"], str(initial_port))
                         self.assertEqual(await status(), "loading")
+                # A directory at the settings filename prevents the atomic replacement on both platforms.
+                backup = prefs_path.with_suffix(".backup")
+                prefs_path.rename(backup)
+                prefs_path.mkdir()
+                try:
+                    rejected = await stage(project, f"apply {free_port()}")
+                    self.assertIn("Could not save MCP settings", rejected["error"])
+                    self.assertEqual(rejected["port"], str(initial_port))
+                    self.assertTrue(rejected["enabled"])
+                finally:
+                    prefs_path.rmdir()
+                    backup.rename(prefs_path)
+                self.assertEqual(await status(), "loading")
                 new_port = free_port()
                 changed = await stage(project, f"enter {new_port}")
                 self.assertEqual(

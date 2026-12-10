@@ -2,8 +2,6 @@ extends Node
 ## Test mod for disposable profiles. The release ZIP does not include this script.
 
 const MOD_PATH := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/"
-const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
-const Capture := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/capture_model.gd")
 const MARKER := "user://embedded-mcp-probe.json"
 const PORT_FILE := "user://embedded-mcp-probe.port"
 const ARCHIVE := "user://embedded-mcp-snapshot.json"
@@ -11,6 +9,8 @@ const MODERN := "2026-07-28"
 const TOOL_NAMES := ["get_status", "list_groups", "probe_capture"]
 const MAX_REQUEST := 16384
 
+var graph: Script
+var capture_model: Script
 var adapter: Node
 var scope := {}
 var server := TCPServer.new()
@@ -23,7 +23,11 @@ func _ready() -> void:
 	if not FileAccess.file_exists(MARKER):
 		set_process(false)
 		return
-	scope = Capture.scope_of(JSON.parse_string(FileAccess.get_file_as_string(MARKER)))
+	# The rehearsal can run against the subscribed 0.1.0 ZIP or the checkout.
+	var layout := MOD_PATH + "game/" if ResourceLoader.exists(MOD_PATH + "game/graph.gd") else MOD_PATH
+	graph = load(layout + "graph.gd")
+	capture_model = load(layout + "capture_model.gd")
+	scope = capture_model.scope_of(JSON.parse_string(FileAccess.get_file_as_string(MARKER)))
 
 func _process(_delta: float) -> void:
 	if not is_instance_valid(adapter):
@@ -188,7 +192,7 @@ func _capture() -> void:
 	elif not issue.is_empty():
 		state.frozen = {"error": issue}
 	else:
-		state.frozen = Capture.new().capture(Graph.active_windows(get_tree()), scope, "normal",
+		state.frozen = capture_model.new().capture(graph.active_windows(get_tree()), scope, "normal",
 			adapter.clock.stamp(), adapter.clock.frames(), start)
 
 func _summarize(doc: Dictionary) -> Dictionary:

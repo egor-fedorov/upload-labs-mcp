@@ -133,6 +133,14 @@ func _process(_delta: float) -> bool:
 			right = _add_port("LastWriter", "b", "input")
 			tick_signals.tick.connect(_write_first)
 			tick_signals.tick.connect(_write_last)
+		"hold_captures":
+			bridge.clock.post_tick.disconnect(bridge._capture_waiting)
+		"resume_captures":
+			bridge.clock.post_tick.connect(bridge._capture_waiting)
+		"await_one_request", "await_three_requests":
+			var count := 1 if stage == "await_one_request" else 3
+			if bridge.captures.pending.size() != count:
+				return false
 		"deferred_writer":
 			tick_signals.tick.connect(_deferred_writer, Object.CONNECT_DEFERRED)
 		"extra_timer_listener":
@@ -271,12 +279,10 @@ func _process(_delta: float) -> bool:
 
 
 func _replace_waiting() -> void:
-	for client in bridge.clients:
-		if not client.scope.is_empty():
-			tick_signals.tick.disconnect(_replace_waiting)
-			globals.desktop.queue_free()
-			make_desktop()
-			return
+	if not bridge.captures.pending.is_empty():
+		tick_signals.tick.disconnect(_replace_waiting)
+		globals.desktop.queue_free()
+		make_desktop()
 
 
 func _write_first() -> void:

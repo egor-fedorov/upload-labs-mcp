@@ -25,6 +25,22 @@ class TickAdapter(unittest.IsolatedAsyncioTestCase):
     async def capture(self, **args):
         return await request_at(self.port, "capture_snapshot", **args)
 
+    async def test_disable_discards_queued_reads_before_rebind(self):
+        await stage(self.project, "hold_captures")
+        reader, writer = await asyncio.open_connection("127.0.0.1", self.port)
+        try:
+            writer.write(b'{"protocol":"upload-labs/1","method":"capture_snapshot"}\n')
+            await writer.drain()
+            await stage(self.project, "await_one_request")
+            await stage(self.project, "off")
+            self.assertEqual(await asyncio.wait_for(reader.read(), 2), b"")
+        finally:
+            writer.close()
+            await writer.wait_closed()
+        await stage(self.project, "resume_captures")
+        await stage(self.project, "on")
+        self.assertEqual((await self.capture())["phase"], "post_tick")
+
     async def test_boundary_and_context(self):
         await stage(self.project, "tick_pair")
         first, second = await asyncio.gather(self.capture(), self.capture())

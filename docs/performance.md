@@ -6,20 +6,20 @@ On 2026-12-10, the packaged mod ran in Upload Labs 3.0.16 under Proton on CachyO
 
 | Batch | Accepted | Collection p50 / p95 (ms) | SDK over HTTP p50 / p95 (ms) |
 | --- | ---: | ---: | ---: |
-| 1 | 20/20 | 2.741 / 2.890 | 72.493 / 76.276 |
-| 2 | 20/20 | 2.748 / 3.002 | 72.621 / 76.308 |
-| 3 | 20/20 | 2.753 / 2.928 | 72.514 / 76.091 |
+| 1 | 20/20 | 2.836 / 3.134 | 69.115 / 76.206 |
+| 2 | 20/20 | 2.741 / 2.916 | 72.445 / 75.966 |
+| 3 | 20/20 | 2.773 / 3.101 | 72.480 / 76.108 |
 
 The synthetic benchmark used the same ZIP in headless Godot 4.7.2. Each row measures one full, detailed capture with the explicit extended budget. The last column is the median of five summaries using the same snapshot handle. The 1,000-node topology queries explicitly reported the 500-node traversal limit.
 
 | Graph | Nodes | Ports | Wires | Collection (ms) | Capture over HTTP (ms) | Retained summary over HTTP (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| Chain | 50 | 100 | 49 | 2.23 | 137.26 | 41.41 |
-| Chain | 1,000 | 2,000 | 999 | 43.38 | 417.96 | 41.39 |
-| Ring | 50 | 200 | 100 | 3.71 | 110.77 | 41.41 |
-| Ring | 1,000 | 4,000 | 2,000 | 74.44 | 862.81 | 41.41 |
-| Hub | 50 | 51 | 49 | 1.40 | 86.71 | 41.38 |
-| Hub | 1,000 | 1,001 | 999 | 23.84 | 259.14 | 41.35 |
+| Chain | 50 | 100 | 49 | 2.18 | 141.87 | 41.35 |
+| Chain | 1,000 | 2,000 | 999 | 46.13 | 413.29 | 41.40 |
+| Ring | 50 | 200 | 100 | 3.72 | 103.76 | 41.42 |
+| Ring | 1,000 | 4,000 | 2,000 | 77.16 | 797.58 | 41.41 |
+| Hub | 50 | 51 | 49 | 1.43 | 58.66 | 41.41 |
+| Hub | 1,000 | 1,001 | 999 | 24.50 | 252.96 | 41.25 |
 
 To reproduce on a development machine, build the candidate using the pinned export templates. The second command needs the installed Steam game, Proton and a save containing the hacking category. It creates a disposable profile for the test. [Build instructions](installation.md#build-a-candidate)
 

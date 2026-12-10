@@ -2,7 +2,7 @@ extends RefCounted
 ## A cursor freezes membership. Only the current window's records and the last
 ## response are buffered, so a large fan-out can cross page boundaries.
 
-const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
+const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/graph.gd")
 const PAGE_BYTES := 16 * 1024
 const SLICE_USEC := 1500
 const IDLE_MS := 120000

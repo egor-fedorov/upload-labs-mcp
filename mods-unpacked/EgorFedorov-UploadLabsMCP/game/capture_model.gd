@@ -1,7 +1,7 @@
 extends RefCounted
 ## Copies plain values at the tick boundary. Never store scene Objects in the returned graph.
 
-const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
+const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/game/graph.gd")
 const NORMAL_US := 4000
 const EXTENDED_US := 250000
 const MAX_UNITS := 65536
