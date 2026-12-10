@@ -3,4 +3,9 @@ Factory Analyzer 0.2.0
 • Connect Codex, Claude Code or another HTTP client directly to a running game. Open Settings → Preferences → MCP Server, enable the server and choose Copy MCP URL. The server comes in the Workshop download and runs without Python.
 • Inspect saved snapshots after closing the game. Choose Prepare local client for the bundled Windows or Linux x86-64 client, then Copy stdio configuration. You can reopen a baseline, trace its resources and check its findings offline.
 • Give each assistant its own snapshot and observation history by copying a separate URL for each client. Preferences also shows which port is listening if a port change fails.
-• Upgrading from 0.1.0? Your saved baselines still open, and your existing Python companion can keep using the game while you switch.
+
+Already using the 0.1.0 Python server?
+Your existing setup still works. When you want to switch:
+1. In your assistant’s MCP settings, find the upload_labs entry that launches “uvx upload-labs-mcp@0.1.0” or an upload-labs-mcp executable from a Python environment. Replace that entry with the HTTP server from Copy MCP URL, or use Copy stdio configuration for the bundled offline client.
+2. Restart your assistant to stop the old Python server and load the new connection. If you also started the old server in a terminal, stop that instance with Ctrl+C. Leave MCP Server enabled in the game. With a desktop open, ask the assistant to call get_status and check for “ready”.
+3. If you used uvx, there is nothing to uninstall. If you installed the companion in a dedicated Python environment, you can remove that environment after the check. Keep your saved snapshot files. The bundled local client can reopen them.

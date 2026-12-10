@@ -105,7 +105,16 @@ The full release gate records distinguish synthetic desktops, shipped artifacts 
 
 Close the game, let Steam update the Workshop item or replace the manual ZIP, then restart. The game profile retains its settings and archive directory. Direct HTTP clients can keep the same keyed URL if the port matches. For stdio, choose **Prepare local client**, then restart the client using its existing configuration. Preparation keeps the executable and bootstrap pack at the registered path and verifies the new program pack by SHA-256 before activating it. A running helper can finish using the previous version. To roll back, reinstall the previous ZIP and prepare it again. The same registration will start that version.
 
-During migration, the 0.1.0 Python companion can still use the legacy read bridge. Once the new client works, remove the old client registration and its environment if you no longer use it. Keeping the historical Python package on disk does not start it.
+### Switch from the 0.1.0 Python companion
+
+The old companion can still use the legacy bridge. Steam updates the mod in the game. Your assistant keeps its existing launch command until you change its registration.
+
+1. In the loaded desktop, keep **MCP Server** enabled. Choose **Copy MCP URL** for a direct connection, or **Prepare local client** and **Copy stdio configuration** for offline archive access.
+2. In your assistant’s MCP settings, replace the `upload_labs` entry that runs `uvx upload-labs-mcp@0.1.0` or the executable in your Python environment. If you used the 0.1.0 CLI instructions, first run `codex mcp remove upload_labs` or `claude mcp remove upload_labs --scope user` in the corresponding client’s terminal. Then register the copied URL under the same name. For a JSON configuration, replace just the old `upload_labs` object with the new HTTP or stdio entry. [HTTP setup by client](#direct-http-connection) · [Bundled stdio setup](#stdio-offline-archives-and-doctor)
+3. Restart the assistant. This ends its old stdio process. If you launched a separate companion in a terminal, stop that instance with Ctrl+C. With a game desktop open, call `get_status()` through the new registration and check for `ready`.
+4. The recommended `uvx` setup needs no uninstall. If you installed the wheel in a dedicated environment, removing that environment after verification is optional. Keep the saved snapshot files in their original directory so the bundled local client can discover them. [Archive paths](#paths-and-precedence)
+
+### Remove the mod
 
 To remove the mod, disable it in game, exit, unsubscribe or remove the manual ZIP, and unregister the MCP entry. With all local clients stopped, its host-specific helper directories can be removed from `upload-labs-mcp/clients`. Keep any archives you want under `archives-v2` or the legacy snapshot location. Game saves share the enclosing profile directory.
 
