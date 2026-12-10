@@ -80,7 +80,7 @@ class ReleaseToolsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Workshop change notes are empty"):
                 stage_workshop(assets, destination)
             self.assertFalse(destination.exists())
-            notes_file.write_text(notes + "\n", encoding="utf-8")
+            notes_file.write_text(notes + "\n", encoding="utf-8", newline="\r\n")
             config = stage_workshop(assets, destination)
             private = _vdf(config)["workshopitem"]
             self.assertEqual(private["visibility"], "2")

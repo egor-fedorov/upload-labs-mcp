@@ -56,7 +56,7 @@ def stage(release: Path, destination: Path, public: bool = False) -> Path:
 
     config = content.parent / "item.vdf"
     rows = (f"    {quoted(key)} {quoted(value)}" for key, value in fields.items())
-    config.write_text('"workshopitem"\n{\n' + "\n".join(rows) + "\n}\n", encoding="utf-8")
+    config.write_text('"workshopitem"\n{\n' + "\n".join(rows) + "\n}\n", encoding="utf-8", newline="\n")
     return config
 
 
