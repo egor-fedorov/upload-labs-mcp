@@ -1,4 +1,6 @@
-# Rebuild comparison
+# Workshop gallery
+
+## Rebuild comparison
 
 The Workshop gallery shows two questions an assistant can answer on a real Upload Labs 3.0.16 save. The first traces the red wire between two hacking nodes. The second compares the saved baseline with the desktop after the player disconnects it. The yellow rings mark the same ports in both frames.
 
@@ -8,7 +10,13 @@ The Workshop gallery shows two questions an assistant can answer on a real Uploa
 
 The `Before rebuild` baseline covers 12 selected hacking nodes, 41 observed ports and 18 connections. The comparison identified one removed `infection_damage` connection, from `Build Infection / Damage` to `Spread Infection / DamageIn`. The JSON joins the comparison’s endpoint IDs with the node and port labels from the same desktop. [Captured record](change.json) · [Original before frame](before.png) · [Original after frame](after.png) · [Animated comparison](compare-rebuild.gif)
 
-The [gallery layout](workshop/gallery.html) displays crops of the original frames with separate captions. To reproduce the two 1440 × 810 PNGs, open its `#before` and `#after` fragments in Chromium with the Fira Sans font installed. Capture each viewport at 1440 × 810, device scale factor 1 and 100% zoom.
+## Factory Analyzer tool card
+
+[![Factory Analyzer’s 11 read-only tools for inspecting a desktop, tracing resources and tracking changes. The live server runs inside Godot and accepts local HTTP connections.](workshop/tools.png)](workshop/tools.png)
+
+The third gallery image lists all 11 tools in 0.2.0. Each bullet names a tool, with selected arguments on the line below. A trailing `?` marks an optional input, and `{}` means the tool takes no arguments. The example requests hacking nodes with their ports. [Tool reference and worked examples](../analysis.md#mcp-tool-index)
+
+The [gallery layout](workshop/gallery.html) has three slides. To reproduce their PNGs, open `#before`, `#after` or `#tools` in Chromium with Fira Sans and DejaVu Sans Mono installed. Capture the viewport at 1440 × 810, device scale factor 1 and 100% zoom.
 
 ## Repeat the capture
 

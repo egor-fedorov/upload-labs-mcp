@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+from upload_labs_mcp.settings import _vdf
+
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
     check_links = runpy.run_path(str(SCRIPTS / "build_rc.py"))["check_release_links"]
@@ -60,6 +62,9 @@ class ReleaseToolsTests(unittest.TestCase):
         media.mkdir(parents=True)
         (media / "workshop-cover.jpg").write_bytes(b"preview")
         (root / "docs/workshop-description.txt").write_text("Gallery", encoding="utf-8")
+        notes_file = root / "docs/workshop-notes/0.2.0.txt"
+        notes_file.parent.mkdir()
+        notes = 'Factory Analyzer 0.2.0\n\n• Choose "Copy MCP URL".\n• Read saved baselines.'
         audit = root / "docs/rc-0.2.0.md"
         destination = root / "workshop"
         with patch.dict(stage_workshop.__globals__, ROOT=root):
@@ -68,11 +73,23 @@ class ReleaseToolsTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Reviewed release artifacts"):
                 stage_workshop(assets, destination, public=True)
             self.assertFalse(destination.exists())
+            with self.assertRaises(FileNotFoundError) as missing:
+                stage_workshop(assets, destination)
+            self.assertEqual(missing.exception.filename, str(notes_file))
+            notes_file.write_text(" \n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Workshop change notes are empty"):
+                stage_workshop(assets, destination)
+            self.assertFalse(destination.exists())
+            notes_file.write_text(notes + "\n", encoding="utf-8", newline="\r\n")
             config = stage_workshop(assets, destination)
-            self.assertIn('"visibility" "2"', config.read_text(encoding="utf-8"))
+            private = _vdf(config)["workshopitem"]
+            self.assertEqual(private["visibility"], "2")
+            self.assertEqual(private["changenote"], notes)
             audit.write_text(f"## Release artifacts\n{sums}", encoding="utf-8")
             stage_workshop(assets, destination, public=True)
-            self.assertIn('"visibility" "0"', config.read_text(encoding="utf-8"))
+            public = _vdf(config)["workshopitem"]
+            self.assertEqual(public["visibility"], "0")
+            self.assertEqual(public["changenote"], notes)
             self.assertEqual((destination / "content" / mod.name).read_bytes(), mod.read_bytes())
             (assets / "SHA256SUMS").write_text(sums + f"{digest}  stale.whl\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "checksum file"):

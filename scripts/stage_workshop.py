@@ -27,6 +27,10 @@ def stage(release: Path, destination: Path, public: bool = False) -> Path:
         bundle = json.loads(archive.read(f"{MOD.as_posix()}/companion/bundle.json"))
         if version != manifest["version_number"] or version != bundle["version"]:
             raise ValueError("The release, helper and mod versions must match.")
+    notes_file = ROOT / "docs/workshop-notes" / f"{version}.txt"
+    notes = notes_file.read_text(encoding="utf-8").strip()
+    if not notes:
+        raise ValueError(f"Workshop change notes are empty: {notes_file}")
     content = destination.resolve() / "content"
     content.mkdir(parents=True, exist_ok=True)
     if any(p.name != mod.name or not p.is_file() or p.is_symlink() for p in content.iterdir()):
@@ -43,16 +47,16 @@ def stage(release: Path, destination: Path, public: bool = False) -> Path:
         "visibility": "0" if public else "2",
         "title": "Upload Labs MCP — Factory Analyzer",
         "description": (ROOT / "docs/workshop-description.txt").read_text(encoding="utf-8").strip(),
-        "changenote": f"Upload Labs MCP {version}",
+        "changenote": notes,
     }
 
-    # Keep line breaks in the quoted Valve KeyValues description.
+    # Keep line breaks in the Workshop description and change notes.
     def quoted(value: str) -> str:
         return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
     config = content.parent / "item.vdf"
     rows = (f"    {quoted(key)} {quoted(value)}" for key, value in fields.items())
-    config.write_text('"workshopitem"\n{\n' + "\n".join(rows) + "\n}\n", encoding="utf-8")
+    config.write_text('"workshopitem"\n{\n' + "\n".join(rows) + "\n}\n", encoding="utf-8", newline="\n")
     return config
 
 

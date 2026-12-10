@@ -6,7 +6,7 @@ Factory Analyzer is the read-only Upload Labs mod maintained by this project. As
 
 On our test save, one capture of the hacking category returned **12 selected nodes, 41 ports and 18 directed connections** including its immediate neighbors. Subsequent queries reused that capture while the game continued running.
 
-Version 0.2.0 is a development candidate. Its Workshop ZIP contains the in-game MCP server and standalone clients for Linux and Windows x86-64. The published 0.1.0 guide remains available for the current Workshop release. [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 installation](https://pypi.org/project/upload-labs-mcp/0.1.0/)
+Version 0.2.0 includes the in-game MCP server and standalone clients for Linux and Windows x86-64 in one Workshop download. [Download the release ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.2.0) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 installation](https://pypi.org/project/upload-labs-mcp/0.1.0/)
 
 [![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
 
@@ -30,7 +30,7 @@ Both transports serve the same three Agent Skills and MCP prompts. Choose `inspe
 
 ## Connect your assistant
 
-1. Install the candidate ZIP in the game's mods directory, restart Upload Labs and open **Settings → Preferences → MCP Server**.
+1. Subscribe in Steam Workshop or place the release ZIP in the game's mods directory. Restart Upload Labs and open **Settings → Preferences → MCP Server**.
 2. Enable the server and choose **Copy MCP URL**. Add the URL as a Streamable HTTP server in your MCP client. For Codex CLI, run `codex mcp add upload_labs --url "<copied URL>"`. The unkeyed local endpoint defaults to `http://127.0.0.1:37689/mcp`.
 3. Open your desktop and ask “Call get_status and list_groups. How many nodes are in hacking?” A ready desktop reports its game version and live category counts.
 
@@ -102,4 +102,4 @@ uv run --locked python scripts/generate_native_contract.py --check
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-Build the candidate from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Candidate build and release gates](docs/rc-0.2.0.md)
+Build the ZIP from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Release verification](docs/rc-0.2.0.md)

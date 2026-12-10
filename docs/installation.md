@@ -2,9 +2,9 @@
 
 ## Install the mod
 
-The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam subscriptions update when the maintainer publishes the candidate. The published 0.1.0 download uses the earlier Python companion. [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
+The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam delivers updates to subscribers. For a manual installation, download the ZIP from the [0.2.0 release](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.2.0). [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
 
-1. Subscribe in Workshop, or put the intact candidate ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
+1. Subscribe in Workshop, or put the intact release ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
 2. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**. The initial port is `37689`. Enter a port from 1 to 65535 and use **Apply** or **Enter** to save a change.
 3. Choose the connection that your MCP client supports. Both run on the computer with the game. A direct connection opens a local URL while the game runs. The optional stdio client starts on demand and can read saved archives after the game exits.
 
@@ -12,25 +12,61 @@ The 0.2.0 Workshop ZIP contains the game server and optional local clients for x
 
 Choose **Copy MCP URL** in Preferences and paste the complete value into your client as a Streamable HTTP server. Each press generates a fresh workspace key for that client’s cursors, snapshots and observations. Keep the saved URL across connections. Paste a separately copied URL into each additional client. The plain URL shown in Preferences, such as `http://127.0.0.1:37689/mcp`, uses a shared local workspace. Each URL stops accepting connections when the listener is disabled or the game closes.
 
-For example, a VS Code user MCP configuration accepts the following shared URL. Use your copied URL in the `url` field for an individual workspace.
+Replace `PASTE_COPIED_URL` in the examples with the whole URL from Preferences. Keep the quotes around it. Run the client on the same computer as the game.
+
+### Codex CLI
+
+Run this in a terminal, then open Codex and use `/mcp` to see the registered server. [Codex MCP guide](https://developers.openai.com/codex/mcp/)
+
+```sh
+codex mcp add upload_labs --url "PASTE_COPIED_URL"
+```
+
+### Claude Code
+
+Register the server for your user account, then use `/mcp` in Claude Code to check the connection. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
+
+```sh
+claude mcp add --transport http --scope user upload_labs "PASTE_COPIED_URL"
+```
+
+### VS Code
+
+In the Command Palette, run **MCP: Add Server**, choose **HTTP**, paste the URL and enter `upload_labs` as the name. Choose the user configuration to use it across projects. To configure it manually, merge the entry below into the `servers` object of your user MCP configuration. [VS Code MCP setup](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [Configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 
 ```json
 {
   "servers": {
     "upload_labs": {
       "type": "http",
-      "url": "http://127.0.0.1:37689/mcp"
+      "url": "PASTE_COPIED_URL"
     }
   }
 }
 ```
 
-Claude Code users can register the URL with `claude mcp add --transport http --scope user upload_labs 'http://127.0.0.1:37689/mcp'`. Replace the quoted URL with the one from Preferences. Load a desktop and ask the client to call `get_status()`, then `list_groups()`. A cloud-hosted connector cannot reach the game’s loopback interface. [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) · [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
+### Cursor
+
+Open `.cursor/mcp.json` in your home directory for all projects, or in your project directory for that project. Create the file with the example below, or add `upload_labs` to the existing `mcpServers` object. [Cursor MCP configuration](https://cursor.com/docs/context/mcp)
+
+```json
+{
+  "mcpServers": {
+    "upload_labs": {
+      "url": "PASTE_COPIED_URL"
+    }
+  }
+}
+```
+
+### Check the first connection
+
+With the game desktop open, ask your assistant: “Use upload_labs to call get_status. If it is ready, use list_groups to count my hacking nodes.” Expect `ready` and the count for the current desktop. If the connection fails, compare the client URL with the listening port in Preferences. [Connection diagnostics](#diagnose-a-failed-connection)
 
 ## Stdio, offline archives and doctor
 
 1. In Preferences click **Prepare local client**. This explicitly copies and verifies the bundled program, the host’s Godot runtime and its license notices into a host-specific directory under the game profile’s `upload-labs-mcp/clients`. Wait for **Local client ready**. The mod starts no helper during installation.
-2. Click **Copy stdio configuration**. Merge its `upload_labs` entry into the client’s `mcpServers` configuration. Claude Desktop uses **Settings → Developer → Edit Config**. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"`. Preserve each array element as one argument so spaces and Unicode in the profile path survive. Restart or reload the configured server. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+2. Click **Copy stdio configuration**. In **Claude Desktop on Windows**, open **Settings → Developer → Edit Config**, add the copied `upload_labs` entry under `mcpServers`, save, then fully quit and reopen Claude Desktop. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"` and restart the configured server. Preserve each array element as one argument so spaces and Unicode in the profile path survive. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 3. Click **Copy doctor command**. Run it in PowerShell on Windows or a shell on Linux. Append `--json` for the machine-readable report. The output includes the runtime and server versions, the selected settings and archive paths, endpoint or connection stage, and the next action. A ready desktop exits with 0. The game can be closed when diagnosing the connection, reading resources and prompts, listing archives or reopening an archive for analysis.
 
 On Windows the client launches the bundled EXE directly. Under Proton the mod prepares the Linux executable and translates the active game’s profile to the host filesystem. On Linux and Proton the generated command invokes `/bin/sh` with the packaged launcher and a literal executable path. The launcher sets the user's execute permission if necessary and replaces itself with the Godot process. A filesystem mounted `noexec` can still serve direct HTTP. Use a Steam library on an executable filesystem for the local client.
@@ -43,13 +79,13 @@ For manual commands the helper chooses `--settings FILE`, then `UPLOAD_LABS_MCP_
 
 | Configuration | Coverage |
 | --- | --- |
-| CachyOS, system Steam, Windows game under Proton | Reference game configuration. The generated client uses host Linux paths in the selected Proton prefix. See the candidate record for actual game and release ZIP checks. |
+| CachyOS, system Steam, Windows game under Proton | Reference game configuration. The generated client uses host Linux paths in the selected Proton prefix. See the verification record for actual game and release ZIP checks. |
 | Windows x86-64 | Windows portable runtime and a real inherited-pipe test in the packaged CI matrix. A Windows Steam gameplay session requires separate verification. |
 | Native Linux x86-64 | Packaged client exercised on a Linux host. The game’s native Steam depot has a separate gameplay verification gate. |
 | Steam Flatpak, Snap, external libraries, non-default prefixes | The generated config targets the active profile. Host client access to the profile and execution on its mount are required. Live Flatpak and Snap installations remain experimental. |
 | Other host architectures | Use direct HTTP if the game and adapter run there. The bundled local clients target x86-64. |
 
-The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Candidate verification record](rc-0.2.0.md)
+The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Release verification record](rc-0.2.0.md)
 
 ## Diagnose a failed connection
 
@@ -69,7 +105,24 @@ The full release gate records distinguish synthetic desktops, shipped artifacts 
 
 Close the game, let Steam update the Workshop item or replace the manual ZIP, then restart. The game profile retains its settings and archive directory. Direct HTTP clients can keep the same keyed URL if the port matches. For stdio, choose **Prepare local client**, then restart the client using its existing configuration. Preparation keeps the executable and bootstrap pack at the registered path and verifies the new program pack by SHA-256 before activating it. A running helper can finish using the previous version. To roll back, reinstall the previous ZIP and prepare it again. The same registration will start that version.
 
-During migration, the 0.1.0 Python companion can still use the legacy read bridge. Once the new client works, remove the old client registration and its environment if you no longer use it. Keeping the historical Python package on disk does not start it.
+### Switch from the 0.1.0 Python companion
+
+The old companion can still use the legacy bridge. Steam updates the mod in the game. Your assistant keeps its existing launch command until you change its registration.
+
+1. In the loaded desktop, keep **MCP Server** enabled. Choose **Copy MCP URL** for a direct connection, or **Prepare local client** and **Copy stdio configuration** for offline archive access.
+2. In your assistant’s MCP settings, replace the `upload_labs` entry that runs `uvx upload-labs-mcp@0.1.0` or the executable in your Python environment. If you used the 0.1.0 CLI instructions, first run `codex mcp remove upload_labs` or `claude mcp remove upload_labs --scope user` in the corresponding client’s terminal. Then register the copied URL under the same name. For a JSON configuration, replace just the old `upload_labs` object with the new HTTP or stdio entry. [HTTP setup by client](#direct-http-connection) · [Bundled stdio setup](#stdio-offline-archives-and-doctor)
+3. Restart the assistant. This ends its old stdio process. If you launched a separate companion in a terminal, stop that instance with Ctrl+C. With a game desktop open, call `get_status()` through the new registration and check for `ready`.
+4. Once the new connection works, use the matching cleanup step below. To remove the Python server without replacing it, remove the old registration and restart the assistant before cleaning up.
+
+| How you installed 0.1.0 | How to remove the Python companion |
+| --- | --- |
+| The recommended `uvx upload-labs-mcp@0.1.0` command | Removing the registration completes the uninstall. The assistant used `uvx` to launch the companion on demand. |
+| Wheel in the original guide’s `.venv` | Open a terminal in the folder containing that specific `.venv` and run `uv pip uninstall --python .venv upload-labs-mcp` on Windows or Linux. For a different environment, replace `.venv` with its quoted absolute path. |
+| Persistent tool installed with `uv tool install` | Run `uv tool uninstall upload-labs-mcp`. |
+
+Keep the saved snapshot files in their original directory so the bundled client can find them. [Archive paths](#paths-and-precedence) · [uv package removal](https://docs.astral.sh/uv/pip/packages/#uninstalling-a-package) · [uv tool commands](https://docs.astral.sh/uv/reference/cli/#uv-tool-uninstall)
+
+### Remove the mod
 
 To remove the mod, disable it in game, exit, unsubscribe or remove the manual ZIP, and unregister the MCP entry. With all local clients stopped, its host-specific helper directories can be removed from `upload-labs-mcp/clients`. Keep any archives you want under `archives-v2` or the legacy snapshot location. Game saves share the enclosing profile directory.
 
