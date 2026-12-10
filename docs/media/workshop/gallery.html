@@ -6,8 +6,8 @@
   * { box-sizing: border-box }
   body { margin: 0; background: #101722; color: #f5f7fb; font-family: "Fira Sans", Arial, sans-serif }
   article { width: 1440px; height: 810px; padding: 40px 50px; overflow: hidden }
-  #after, body:has(#after:target) #before { display: none }
-  #after:target { display: block }
+  #after, #tools, body:has(:is(#after, #tools):target) #before { display: none }
+  #after:target, #tools:target { display: block }
   header { display: flex; justify-content: space-between; align-items: center }
   header, .label { font-size: 24px; font-weight: 650; color: #a7d3ff }
   .state { color: #bac6d5; font-weight: 500 }
@@ -27,6 +27,38 @@
   footer { margin-top: 24px }
   h2 { margin: 4px 0; font-size: 53px; line-height: 1.12; letter-spacing: -1px }
   p { margin: 0; font-size: 32px; color: #d3deec }
+
+  #tools { padding: 36px 50px; background: #101722 }
+  #tools:target { display: flex; flex-direction: column }
+  #tools header { font-size: 22px; letter-spacing: 1.5px }
+  #tools .state { font-size: 21px; letter-spacing: 0 }
+  .intro { display: flex; align-items: center; justify-content: space-between; padding: 34px 0 32px }
+  #tools h1 { font-size: 68px; letter-spacing: -2.4px; line-height: 1.1; margin: 0 0 8px }
+  .intro p { color: #d3deec; font-size: 29px }
+  .connection { display: flex; align-items: center; position: relative; padding: 24px }
+  .endpoint { border: 2px solid #576d87; border-radius: 8px; padding: 13px 15px;
+              background: #1b2939; font-size: 22px; font-weight: 600 }
+  .endpoint.game { border-color: #ffdc80; color: #ffdc80 }
+  .wire { position: relative; width: 110px; height: 3px; background: #ffdc80 }
+  .wire::before, .wire::after { content: ""; position: absolute; top: -4px; left: -3px;
+              width: 7px; height: 7px; border: 2px solid #ffdc80; border-radius: 50%; background: #19212d }
+  .wire::after { left: auto; right: -3px }
+  .wire span { position: absolute; bottom: 9px; width: 100%; text-align: center;
+               color: #ebd69d; font-size: 17px }
+  .tool-columns { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
+                  gap: 29px; padding-top: 6px }
+  .tool-group { border-top: 4px solid #8cc9f1; padding-top: 18px }
+  .tool-group:nth-child(2) { border-color: #ffdc80 }
+  .tool-group:nth-child(3) { border-color: #86d6bc }
+  #tools h2 { font-size: 32px; line-height: 1.15; margin: 0 0 16px; letter-spacing: -.5px }
+  #tools dl { margin: 0 }
+  .tool-row { padding: 11px 0 12px; border-top: 1px solid #344355 }
+  #tools dt { font: 600 24px/1.3 "DejaVu Sans Mono", monospace; color: #f5f7fb }
+  #tools dd { margin: 3px 0 0; font-size: 23px; line-height: 1.2; color: #c4d2e0 }
+  #tools footer { border-top: 1px solid #435368; padding-top: 18px; margin-top: 18px;
+                  display: flex; align-items: baseline; justify-content: space-between; gap: 28px }
+  #tools footer p { font-size: 22px }
+  #tools footer strong { color: #ffdc80 }
 </style>
 
 <article id="before">
@@ -54,6 +86,48 @@
     <div class="label">SNAPSHOT COMPARISON</div>
     <h2>1 wire removed</h2>
     <p>Build Infection / Damage → Spread Infection / DamageIn</p>
+  </footer>
+</article>
+
+<article id="tools">
+  <header><span>UPLOAD LABS &nbsp;/&nbsp; FACTORY ANALYZER</span><span class="state">11 read-only MCP tools &nbsp;·&nbsp; 0.2.0</span></header>
+  <div class="intro">
+    <div><h1>MCP runs inside Godot.</h1><p>No Python or separate server to install.</p></div>
+    <div class="connection" aria-label="Your AI assistant connects to Upload Labs over local HTTP">
+      <span class="endpoint">AI assistant</span><span class="wire"><span>local HTTP</span></span><span class="endpoint game">Upload Labs</span>
+    </div>
+  </div>
+  <div class="tool-columns">
+    <section class="tool-group">
+      <h2>Read the desktop</h2>
+      <dl>
+        <div class="tool-row"><dt>get_status</dt><dd>Check if the desktop is ready.</dd></div>
+        <div class="tool-row"><dt>list_groups</dt><dd>Find categories and player groups.</dd></div>
+        <div class="tool-row"><dt>get_graph</dt><dd>Read live nodes and their wiring.</dd></div>
+        <div class="tool-row"><dt>get_graph_page</dt><dd>Read a large desktop in pages.</dd></div>
+      </dl>
+    </section>
+    <section class="tool-group">
+      <h2>Investigate a machine</h2>
+      <dl>
+        <div class="tool-row"><dt>get_node</dt><dd>Inspect one node’s ports and readings.</dd></div>
+        <div class="tool-row"><dt>query_graph</dt><dd>Trace suppliers and consumers.</dd></div>
+        <div class="tool-row"><dt>diagnose</dt><dd>Check for pauses and input shortages.</dd></div>
+      </dl>
+    </section>
+    <section class="tool-group">
+      <h2>Track changes</h2>
+      <dl>
+        <div class="tool-row"><dt>snapshot</dt><dd>Capture one tick and save a baseline.</dd></div>
+        <div class="tool-row"><dt>compare_snapshots</dt><dd>Find changed wires and readings.</dd></div>
+        <div class="tool-row"><dt>observe</dt><dd>Sample a group over time.</dd></div>
+        <div class="tool-row"><dt>list_archives</dt><dd>Find saved baselines by name.</dd></div>
+      </dl>
+    </section>
+  </div>
+  <footer>
+    <p>Enable <strong>Settings → Preferences → MCP Server</strong>, then choose <strong>Copy MCP URL</strong>.</p>
+    <p>Offline archives use the bundled Godot client.</p>
   </footer>
 </article>
 </html>

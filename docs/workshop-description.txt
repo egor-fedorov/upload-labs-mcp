@@ -11,7 +11,7 @@ Factory Analyzer lets you ask your AI assistant about the factory you have open 
 [/list]
 
 [h1]Connect your assistant[/h1]
-Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b]. Version 0.2.0 includes everything the mod needs to connect to an assistant on this computer.
+Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b]. In 0.2.0 the MCP server runs inside Godot. Your assistant can connect directly to the game without installing Python or starting a separate server.
 
 For Codex, Claude Code, VS Code or Cursor, choose [b]Copy MCP URL[/b]. Replace PASTE_COPIED_URL below with the entire value, including its workspace key. Keep the quotes. Copy a fresh URL for each additional client.
 
@@ -35,7 +35,7 @@ In your assistant, ask “Use upload_labs to check the connection and count my h
 [*][b]compare_snapshots[/b] compares a baseline with a later capture of the same selection on the same desktop and session. See added or removed wires alongside changes to pause state and port readings.
 [*][b]observe[/b] samples a selection for a limited time and reports missed samples. [b]diagnose[/b] can show which unpaused machine was short of a recipe input, how much it had and how much it needed at the sampled tick.
 [/list]
-[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]All 11 tools and worked examples[/url]
+[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/workshop/tools.png]View all 11 tools on one card[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]Tool reference and worked examples[/url]
 
 Factory Analyzer is the official read-only Workshop mod for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. The server starts disabled and listens only on your computer. You make the changes in the game.
 
