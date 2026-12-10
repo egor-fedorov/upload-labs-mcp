@@ -28,13 +28,13 @@
   h2 { margin: 4px 0; font-size: 53px; line-height: 1.12; letter-spacing: -1px }
   p { margin: 0; font-size: 32px; color: #d3deec }
 
-  #tools { padding: 36px 50px; background: #101722 }
+  #tools { padding: 28px 50px; background: #101722 }
   #tools:target { display: flex; flex-direction: column }
   #tools header { font-size: 22px; letter-spacing: 1.5px }
   #tools .state { font-size: 21px; letter-spacing: 0 }
-  .intro { display: flex; align-items: center; justify-content: space-between; padding: 34px 0 32px }
-  #tools h1 { font-size: 68px; letter-spacing: -2.4px; line-height: 1.1; margin: 0 0 8px }
-  .intro p { color: #d3deec; font-size: 29px }
+  .intro { display: flex; align-items: center; justify-content: space-between; padding: 16px 0 14px }
+  #tools h1 { font-size: 58px; letter-spacing: -1.8px; line-height: 1.1; margin: 0 0 3px }
+  .intro p { color: #d3deec; font-size: 26px }
   .connection { display: flex; align-items: center; position: relative; padding: 24px }
   .endpoint { border: 2px solid #576d87; border-radius: 8px; padding: 13px 15px;
               background: #1b2939; font-size: 22px; font-weight: 600 }
@@ -45,20 +45,24 @@
   .wire::after { left: auto; right: -3px }
   .wire span { position: absolute; bottom: 9px; width: 100%; text-align: center;
                color: #ebd69d; font-size: 17px }
-  .tool-columns { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr);
-                  gap: 29px; padding-top: 6px }
-  .tool-group { border-top: 4px solid #8cc9f1; padding-top: 18px }
+  .key { font-size: 21px; color: #b6cadd; margin: 0 0 10px }
+  .key b { color: #ffdc80 }
+  .tool-columns { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); gap: 29px }
+  .tool-group { border-top: 4px solid #8cc9f1; padding-top: 10px }
   .tool-group:nth-child(2) { border-color: #ffdc80 }
   .tool-group:nth-child(3) { border-color: #86d6bc }
-  #tools h2 { font-size: 32px; line-height: 1.15; margin: 0 0 16px; letter-spacing: -.5px }
+  #tools h2 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -.5px }
   #tools dl { margin: 0 }
-  .tool-row { padding: 11px 0 12px; border-top: 1px solid #344355 }
-  #tools dt { font: 600 24px/1.3 "DejaVu Sans Mono", monospace; color: #f5f7fb }
-  #tools dd { margin: 3px 0 0; font-size: 23px; line-height: 1.2; color: #c4d2e0 }
-  #tools footer { border-top: 1px solid #435368; padding-top: 18px; margin-top: 18px;
-                  display: flex; align-items: baseline; justify-content: space-between; gap: 28px }
-  #tools footer p { font-size: 22px }
-  #tools footer strong { color: #ffdc80 }
+  .tool-row { padding: 8px 0 9px; border-top: 1px solid #344355 }
+  #tools dt { font: 600 24px/1.2 "DejaVu Sans Mono", monospace; color: #f5f7fb }
+  #tools dd { margin: 3px 0 0; font-size: 22px; line-height: 1.2; color: #c4d2e0 }
+  #tools .args { white-space: nowrap; color: #ffdc80; font: 19px/1.2 "DejaVu Sans Mono", monospace }
+  .args::before { content: "/ " }
+  #tools footer { border-top: 1px solid #435368; padding-top: 12px; margin-top: 10px }
+  #tools footer p { font-size: 20px; line-height: 1.4 }
+  .call { display: flex; align-items: baseline; gap: 20px; margin-bottom: 5px }
+  .call strong { font-size: 23px; color: #ffdc80 }
+  .call code { font: 20px/1.4 "DejaVu Sans Mono", monospace }
 </style>
 
 <article id="before">
@@ -97,37 +101,38 @@
       <span class="endpoint">AI assistant</span><span class="wire"><span>local HTTP</span></span><span class="endpoint game">Upload Labs</span>
     </div>
   </div>
+  <p class="key">Tool <b>/</b> selected arguments &nbsp;·&nbsp; <b>?</b> optional &nbsp;·&nbsp; <b>{}</b> no arguments</p>
   <div class="tool-columns">
     <section class="tool-group">
       <h2>Read the desktop</h2>
       <dl>
-        <div class="tool-row"><dt>get_status</dt><dd>Check if the desktop is ready.</dd></div>
-        <div class="tool-row"><dt>list_groups</dt><dd>Find categories and player groups.</dd></div>
-        <div class="tool-row"><dt>get_graph</dt><dd>Read live nodes and their wiring.</dd></div>
-        <div class="tool-row"><dt>get_graph_page</dt><dd>Read a large desktop in pages.</dd></div>
+        <div class="tool-row"><dt>get_status</dt><dd class="args">{}</dd><dd>Check if the desktop is ready.</dd></div>
+        <div class="tool-row"><dt>list_groups</dt><dd class="args">{}</dd><dd>Find categories and player groups.</dd></div>
+        <div class="tool-row"><dt>get_graph</dt><dd class="args">categories?, include_ports?</dd><dd>Read live nodes and their wiring.</dd></div>
+        <div class="tool-row"><dt>get_graph_page</dt><dd class="args">cursor?</dd><dd>Pass the cursor alone for the next page.</dd></div>
       </dl>
     </section>
     <section class="tool-group">
       <h2>Investigate a machine</h2>
       <dl>
-        <div class="tool-row"><dt>get_node</dt><dd>Inspect one node’s ports and readings.</dd></div>
-        <div class="tool-row"><dt>query_graph</dt><dd>Trace suppliers and consumers.</dd></div>
-        <div class="tool-row"><dt>diagnose</dt><dd>Check for pauses and input shortages.</dd></div>
+        <div class="tool-row"><dt>get_node</dt><dd class="args">node_id</dd><dd>Inspect one node’s ports and readings.</dd></div>
+        <div class="tool-row"><dt>query_graph</dt><dd class="args">mode="trace", node_id, direction?</dd><dd>Trace suppliers or consumers.</dd></div>
+        <div class="tool-row"><dt>diagnose</dt><dd class="args">snapshot_id?, budget?</dd><dd>Check for pauses and input shortages.</dd></div>
       </dl>
     </section>
     <section class="tool-group">
       <h2>Track changes</h2>
       <dl>
-        <div class="tool-row"><dt>snapshot</dt><dd>Capture one tick and save a baseline.</dd></div>
-        <div class="tool-row"><dt>compare_snapshots</dt><dd>Find changed wires and readings.</dd></div>
-        <div class="tool-row"><dt>observe</dt><dd>Sample a group over time.</dd></div>
-        <div class="tool-row"><dt>list_archives</dt><dd>Find saved baselines by name.</dd></div>
+        <div class="tool-row"><dt>snapshot</dt><dd class="args">scope?, budget?</dd><dd>Capture a group at one simulation tick.</dd></div>
+        <div class="tool-row"><dt>compare_snapshots</dt><dd class="args">before, after?</dd><dd>Compare a baseline with a later state.</dd></div>
+        <div class="tool-row"><dt>observe</dt><dd class="args">action="start", max_samples?</dd><dd>Sample a group over time.</dd></div>
+        <div class="tool-row"><dt>list_archives</dt><dd class="args">query?</dd><dd>Find saved baselines by name.</dd></div>
       </dl>
     </section>
   </div>
   <footer>
-    <p>Enable <strong>Settings → Preferences → MCP Server</strong>, then choose <strong>Copy MCP URL</strong>.</p>
-    <p>Offline archives use the bundled Godot client.</p>
+    <div class="call"><strong>Hacking nodes with ports</strong><code>{"name":"get_graph","arguments":{"categories":["hacking"],"include_ports":true}}</code></div>
+    <p>Connect via Settings → Preferences → MCP Server → Copy MCP URL. Offline archives use the bundled Godot client.</p>
   </footer>
 </article>
 </html>

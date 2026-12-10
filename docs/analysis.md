@@ -18,6 +18,16 @@ A capture gives the assistant a stable view of a selected subsystem while the pl
 | `observe` | `start` captures the first observation and returns a watch ID. `read` returns the measurements and coverage so far. `stop` cancels outstanding work and preserves the report for the retention period. |
 | `diagnose` | Pass a snapshot ID, fresh scope or watch ID. Optional `before` adds finding changes. A per-currency budget filters supported upgrade candidates. Findings include evidence, calculation, limitations and a check the player can perform. |
 
+### Reading the Workshop tool card
+
+The card uses `tool / arguments` as a visual key. A trailing `?` marks an optional argument for the operation shown. For example, `get_graph / categories?, include_ports?` can read the whole desktop with `{}`. To select hacking nodes and include their ports, an MCP client sends these `tools/call` parameters:
+
+```json
+{"name":"get_graph","arguments":{"categories":["hacking"],"include_ports":true}}
+```
+
+Set `include_neighbors` to `true` to include adjacent nodes as well. Both boolean options default to `false`. A trace requires `node_id` when `mode="trace"`, and a fresh comparison requires `before`. To continue a comparison page, pass its `cursor` alone. See the catalog’s `inputSchema` for every tool’s parameter names, types and defaults. [Native tool catalog](../mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.json)
+
 ## Capture and explore
 
 **Scope.** The default is the detailed desktop. Each supplied list of categories or group IDs selects a union, and supplying both takes their intersection. The optional `node_ids` anchor list and `radius` select a physical neighborhood and intersect it with those filters. A group can have an empty selection. IDs must come from this running desktop. External suppliers and consumers are compact summaries when `include_neighbors` is true. Detailed selected ports still record the identities of physical endpoints outside the selection. `detail="compact"` omits port measurements. Unknown types can provide a summary with an explicit unsupported state. Use `query_graph(mode="nodes", node_ids=[...])` for several nodes or `trace`/`path` with a start ID to automatically capture a local neighborhood.

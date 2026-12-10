@@ -35,7 +35,7 @@ In your assistant, ask “Use upload_labs to check the connection and count my h
 [*][b]compare_snapshots[/b] compares a baseline with a later capture of the same selection on the same desktop and session. See added or removed wires alongside changes to pause state and port readings.
 [*][b]observe[/b] samples a selection for a limited time and reports missed samples. [b]diagnose[/b] can show which unpaused machine was short of a recipe input, how much it had and how much it needed at the sampled tick.
 [/list]
-[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/workshop/tools.png]View all 11 tools on one card[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]Tool reference and worked examples[/url]
+[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/workshop/tools.png]All 11 tools with common arguments (? means optional)[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]Tool reference and worked examples[/url]
 
 Factory Analyzer is the official read-only Workshop mod for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. The server starts disabled and listens only on your computer. You make the changes in the game.
 
