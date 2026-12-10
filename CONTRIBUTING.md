@@ -1,6 +1,6 @@
 # Contributing to Upload Labs MCP
 
-Use the bug, feature or skill form to describe a problem in terms a player can reproduce. For connection issues, include the component versions and the stage and code from `upload-labs-mcp doctor --json`. A small synthetic layout usually suffices to reproduce a graph problem. [Open an issue](https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose)
+Use the bug, feature or skill form to describe a problem in terms a player can reproduce. For connection issues, include the component versions and the status shown in MCP Server preferences. If you have prepared the local client, run the copied doctor command with `--json` and include the stage and code. A small synthetic layout usually suffices to reproduce a graph problem. [Open an issue](https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose)
 
 ## Develop and test
 

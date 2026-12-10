@@ -20,12 +20,12 @@ body:
     id: versions
     attributes:
       label: Game and component versions
-      placeholder: Upload Labs build, mod ZIP, Python package, MCP client, OS and Proton version if applicable
+      placeholder: Upload Labs build, mod version, MCP client, HTTP or stdio, OS and Proton version if applicable
     validations:
       required: true
   - type: textarea
     id: doctor
     attributes:
       label: Connection diagnostics
-      description: For connection issues, copy the stage, code and version fields from upload-labs-mcp doctor --json. Omit personal paths and save data.
+      description: For connection issues, include the status shown in MCP Server preferences. If available, use Prepare local client, then Copy doctor command. Run the command with --json and share the stage, code and versions. Omit personal paths and save data.
       render: text

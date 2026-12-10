@@ -2,15 +2,23 @@
 
 [![Build and test on main](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
-Factory Analyzer is the read-only Upload Labs mod maintained by this project. Ask your assistant where a resource goes, whether a node stayed idle, or which wire changed after a rebuild. You make the changes in the game. The mod reads your desktop over loopback and you control its listener in Preferences.
+Factory Analyzer lets your AI assistant inspect your Upload Labs factory. It can trace a resource, observe an idle machine or identify a wire that changed after a rebuild. The read-only MCP server runs inside Godot and listens on your computer.
 
-On our test save, one capture of the hacking category returned **12 selected nodes, 41 ports and 18 directed connections** including its immediate neighbors. Subsequent queries reused that capture while the game continued running.
+On our test save, one capture of the hacking category returned **12 selected nodes, one external neighbor, 41 ports and 18 directed connections**. After a rebuild, comparing captures identified the wire removed from Build Infection to Spread Infection.
 
-Version 0.2.0 includes the in-game MCP server and standalone clients for Linux and Windows x86-64 in one Workshop download. [Download the release ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.2.0) · [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 installation](https://pypi.org/project/upload-labs-mcp/0.1.0/)
+The 0.2.0 download includes the in-game server and an optional offline client for Windows and Linux x86-64. [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the release ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.2.0/EgorFedorov-UploadLabsMCP.zip)
 
 [![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
 
 [Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.2.0 verification](docs/rc-0.2.0.md) · [Changelog](CHANGELOG.md)
+
+## Connect your assistant
+
+1. Subscribe in Workshop or place the intact ZIP in the game's `mods` directory. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**.
+2. Choose **Copy MCP URL**. Register the whole URL in your local assistant. For Codex CLI, replace the placeholder in `codex mcp add upload_labs --url "PASTE_COPIED_URL"`. Copy a fresh URL for each additional client. [Setup by client](docs/installation.md#direct-http-connection)
+3. Ask “Use upload_labs to check the connection and count my hacking nodes.” The assistant can check `get_status()` for `ready` and read the count from `list_groups()`.
+
+For stdio or offline archives, choose **Prepare local client** and **Copy stdio configuration**. For connection diagnostics, choose **Copy doctor command** and run the copied command in a terminal. [Stdio and diagnostics](docs/installation.md#stdio-offline-archives-and-doctor) · [Upgrade from the 0.1.0 Python companion](docs/installation.md#switch-from-the-010-python-companion)
 
 ## Analyze a subsystem
 
@@ -19,22 +27,14 @@ Version 0.2.0 includes the in-game MCP server and standalone clients for Linux a
 | “Which resources enter or leave my hacking group?” | Map the resources on its ports and select a resource to identify its suppliers and consumers by node and port. |
 | “Where does this hacking node get its resources?” | Capture the node and its neighborhood, trace its input wires upstream and identify the first boundary with missing evidence. |
 | “What changed after I rewired the group?” | Save a named baseline, find it again after reconnecting the assistant, then compare the wiring and measurements after the edit. |
-| “Was this node idle during the last minute?” | Start a bounded observation and report the sampled processing state, pause state, stock movement and any gaps. |
+| “Watch this node for the next minute. How often is it idle?” | Sample its processing state, pause state and stock movement, then report the observations and any gaps. |
 | “What processor upgrade can I afford?” | Read the next component price, currency and nominal clock gain for supported processors, optionally within a spending limit. |
 
-Start with `get_status()` and `list_groups()`. For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose`, or `compare_snapshots`. The [analysis guide](docs/analysis.md) includes complete call sequences and measurement definitions.
+For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":True})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose` or `compare_snapshots`. [Worked examples](docs/analysis.md#worked-examples)
 
 ### Use a guided workflow
 
 Both transports serve the same three Agent Skills and MCP prompts. Choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. The standalone client can read skills and analyze saved snapshots after the game exits. [Skill sources](src/upload_labs_mcp/skills)
-
-## Connect your assistant
-
-1. Subscribe in Steam Workshop or place the release ZIP in the game's mods directory. Restart Upload Labs and open **Settings → Preferences → MCP Server**.
-2. Enable the server and choose **Copy MCP URL**. Add the URL as a Streamable HTTP server in your MCP client. For Codex CLI, run `codex mcp add upload_labs --url "<copied URL>"`. The unkeyed local endpoint defaults to `http://127.0.0.1:37689/mcp`.
-3. Open your desktop and ask “Call get_status and list_groups. How many nodes are in hacking?” A ready desktop reports its game version and live category counts.
-
-For a stdio client or offline analysis, choose **Prepare local client** and copy the generated client configuration. It includes the executable, arguments and paths for your profile. **Copy doctor command** checks the settings, listener and adapter. The game and client communicate on the same computer. [Platform instructions](docs/installation.md)
 
 ## Reading the desktop
 
