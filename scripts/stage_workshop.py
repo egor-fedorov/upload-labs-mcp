@@ -20,7 +20,7 @@ def stage(release: Path, destination: Path, public: bool = False) -> Path:
     if sums != (release / "SHA256SUMS").read_text(encoding="ascii"):
         raise ValueError("The Workshop ZIP differs from the release checksum file.")
     if public:
-        reviewed = reviewed_artifacts(ROOT / "docs/rc-plan.md")
+        reviewed = reviewed_artifacts(ROOT / "docs" / f"rc-{version}.md")
         check_checksum(reviewed, mod.name, checksum, "Reviewed release artifacts")
     with ZipFile(mod) as archive:
         manifest = json.loads(archive.read(f"{MOD.as_posix()}/manifest.json"))

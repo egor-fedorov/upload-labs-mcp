@@ -2,10 +2,11 @@ extends RefCounted
 ## Semantic checks shared by live captures and imported schema-1 documents.
 
 const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
+const JsonSize := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_size.gd")
 const MAX_SNAPSHOT := 8 * 1024 * 1024
 const MEMORY_LIMIT := 64 * 1024 * 1024
 const SAFE_INT := 9007199254740991
-const ISO_TIMESTAMP := r"^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$"
+const ISO_TIMESTAMP := r"\A(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|([+-])(\d{2}):(\d{2}))\z"
 
 
 static func failure(code: String, stage: String, hint: String) -> Dictionary:
@@ -83,6 +84,9 @@ static func timestamp(value: Variant) -> Variant:
 
 static func validated(doc: Variant, schema: Dictionary, imported: bool = false) -> Dictionary:
 	var error := failure("archive_invalid", "archive", "Expected a bounded, valid schema-1 snapshot.") if imported else failure("invalid_result", "adapter", "The captured graph violates the schema-1 adapter contract.")
+	if doc is Dictionary:
+		if not JsonSize.fits(doc, MAX_SNAPSHOT):
+			return failure("snapshot_too_large", "history", "Select a smaller snapshot (8 MiB maximum).")
 	if schema.is_empty() or not Schema.accepts(doc, schema) or not doc.schema_version is int:
 		return error
 	var scope := scope_of(doc.scope)
@@ -135,9 +139,7 @@ static func validated(doc: Variant, schema: Dictionary, imported: bool = false) 
 					return error
 				if number is int and (number < -SAFE_INT or number > SAFE_INT):
 					return error
-	var bytes := JSON.stringify(doc, "", false, true).to_utf8_buffer().size()
-	if bytes > MAX_SNAPSHOT:
-		return failure("capture_too_large", "history", "Select a smaller snapshot (8 MiB maximum).")
+
 	return {"result": {"doc": doc, "charge": charge(doc), "captured": captured}}
 
 

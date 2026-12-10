@@ -17,8 +17,6 @@ var id: Variant
 var modern := false
 var pending := false
 var disconnected := false
-var owner_base := ""
-var started := Time.get_ticks_msec()
 
 static func response(code: int, body := PackedByteArray(), extra := "") -> PackedByteArray:
 	var head := "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: %d\r\n" % [code, REASONS[code], body.size()]
@@ -61,13 +59,15 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 			owner = "http:" + key
 		elif path != "/mcp":
 			return reject(404)
-		owner_base = owner
 		if request[0] != "POST":
 			return reject(405)
 		if headers.get("content-type", "").get_slice(";", 0).strip_edges().to_lower() != "application/json":
 			return reject(415)
-		var accept: String = headers.get("accept", "").to_lower()
-		if not accept.contains("application/json") and not accept.contains("*/*"):
+		var accept_json := false
+		for media in str(headers.get("accept", "")).to_lower().split(","):
+			if media.get_slice(";", 0).strip_edges() in ["application/json", "application/*", "*/*"]:
+				accept_json = true
+		if not accept_json:
 			return reject(406)
 		var size_: String = headers.get("content-length", "")
 		if headers.has("transfer-encoding") or size_.is_empty() or not size_.is_valid_int() or size_[0] not in "0123456789" or size_.length() > 8:
@@ -79,7 +79,10 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 		return {}
 	if raw.size() != body_at + length:
 		return reject(400)
-	var parsed := Wire.parse_bytes(raw.slice(body_at))
+	return {"body": raw.slice(body_at)}
+
+
+func _validated(parsed: Dictionary) -> Dictionary:
 	if parsed.has("error"):
 		return reject(400, -32700, "Invalid JSON.")
 	var msg = parsed.result
@@ -112,9 +115,21 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 		return reject(400, -32022, "Unsupported protocol version.", {"requested": revision, "supported": RPC.VERSIONS})
 	return {"message": msg}
 
-func serve(rpc: RefCounted, msg: Dictionary, client: RefCounted) -> void:
+func serve(rpc: RefCounted, bytes: PackedByteArray, client: RefCounted) -> void:
 	pending = true
-	var payload: Dictionary = await rpc.handle(msg, owner)
+	var parsed = await rpc.jobs.run(Wire.parse_bytes.bind(bytes)) if bytes.size() > 2048 else Wire.parse_bytes(bytes)
+	if disconnected:
+		return
+	if parsed == null:
+		client.reply = response(503)
+		pending = false
+		return
+	var validated := _validated(parsed)
+	if validated.has("response"):
+		client.reply = validated.response
+		pending = false
+		return
+	var payload: Dictionary = await rpc.handle(validated.message, owner)
 	if disconnected:
 		return
 	if payload.is_empty():
@@ -123,7 +138,13 @@ func serve(rpc: RefCounted, msg: Dictionary, client: RefCounted) -> void:
 		var encoded = await rpc.jobs.run(encode.bind(payload))
 		if disconnected:
 			return
-		var code := 404 if modern and payload.get("error", {}).get("code") == -32601 else 200
+		var code := 200
+		if modern and payload.has("error"):
+			var reason = payload.error.code
+			if reason == -32601:
+				code = 404
+			elif reason in [-32700, -32600, -32602, -32020, -32021, -32022]:
+				code = 400
 		if encoded == null:
 			client.reply = response(503)
 		else:

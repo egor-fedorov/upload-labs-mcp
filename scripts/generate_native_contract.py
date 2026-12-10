@@ -7,14 +7,14 @@ import json
 from pathlib import Path
 from typing import Any
 
-from upload_labs_mcp.contracts import SnapshotDoc
+from upload_labs_mcp.contracts import Resource, SnapshotDoc
 from upload_labs_mcp.server import mcp, skills
 
 NATIVE = Path(__file__).resolve().parents[1] / "mods-unpacked/EgorFedorov-UploadLabsMCP/native"
 
 
 async def documents() -> dict:
-    catalog: dict[str, Any] = {}
+    catalog: dict[str, Any] = {"resourceSchema": Resource.model_json_schema(by_alias=True)}
     for key, getter in (
         ("tools", mcp.list_tools),
         ("prompts", mcp.list_prompts),

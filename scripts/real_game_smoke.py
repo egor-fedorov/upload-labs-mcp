@@ -214,6 +214,29 @@ async def run(work, opts):
     zip_digest = hashlib.sha256(opts.zip.read_bytes()).hexdigest()
     subscribed = subscribed_archive(game, opts.subscribed_item, zip_digest) if opts.subscribed_item else None
     prefix, data, mods, settings = setup(work, opts)
+    if opts.native_http and not subscribed:
+        # The loader scans Workshop after --mods-path. An installed older copy with
+        # the same namespace can replace the candidate's scripts in the virtual FS.
+        # Give the copied executable its own Steam library and Workshop content tree.
+        source = game
+        game = work / "steamapps/common/Upload Labs"
+        game.mkdir(parents=True)
+        for binary in [source / "Upload Labs.exe", *source.glob("*.dll"), *source.glob("*.pck")]:
+            shutil.copy2(binary, game / binary.name)
+        workshop = work / "steamapps/workshop/content" / APP
+        item = workshop / "3852842754"
+        item.mkdir(parents=True)
+        candidate = item / (MOD + ".zip")
+        (mods / candidate.name).rename(candidate)
+        if opts.workshop:
+            stock = source.parents[1] / "workshop/content" / APP
+            for other in stock.glob("*/*.zip"):
+                if other.name != candidate.name:
+                    target = workshop / other.relative_to(stock)
+                    target.parent.mkdir(exist_ok=True)
+                    shutil.copy2(other, target)
+    else:
+        candidate = subscribed[0] if subscribed else None
     log = work / "game.log"
     command = [
         str(opts.runtime),
@@ -228,7 +251,7 @@ async def run(work, opts):
         "--max-fps",
         "60",
         "--quit-after",
-        "4800",
+        "18000" if opts.native_http else "4800",
         f"--mods-path=Z:{mods}",
         "--log-file",
         f"Z:{log}",
@@ -242,13 +265,17 @@ async def run(work, opts):
         SteamGameId=APP,
         WINEDEBUG="-all",
     )
-    params = StdioServerParameters(
-        command=str(opts.server.resolve()),
-        env={
-            "UPLOAD_LABS_MCP_SETTINGS": str(settings),
-            "STEAM_COMPAT_DATA_PATH": str(prefix),
-            "XDG_STATE_HOME": str(work / "state"),
-        },
+    params = (
+        None
+        if opts.native_http
+        else StdioServerParameters(
+            command=str(opts.server.resolve()),
+            env={
+                "UPLOAD_LABS_MCP_SETTINGS": str(settings),
+                "STEAM_COMPAT_DATA_PATH": str(prefix),
+                "XDG_STATE_HOME": str(work / "state"),
+            },
+        )
     )
     report = {
         "zip_sha256": zip_digest,
@@ -276,6 +303,16 @@ async def run(work, opts):
             command, cwd=game, env=env, stdout=output, stderr=output, start_new_session=True
         )
         try:
+            if opts.native_http:
+                from native_game_smoke import rehearse
+
+                report.update(await rehearse(proc, log, settings, opts, action))
+                assert candidate is not None
+                report["candidate_loader_record"] = require_workshop_load(log, candidate)
+                print(json.dumps(report, indent=2), flush=True)
+                (work / "report.json").write_text(json.dumps(report, indent=2))
+                return report
+            assert params is not None
             async with Client(stdio_client(params)) as client:
                 read = partial(read_tool, client)
 
@@ -559,7 +596,11 @@ def main():
     parser.add_argument("--game", type=Path)
     parser.add_argument("--prefix", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
-    parser.add_argument("--server", type=Path, required=True)
+    transport = parser.add_mutually_exclusive_group(required=True)
+    transport.add_argument("--server", type=Path, help="Exercise the 0.1.0 stdio companion.")
+    transport.add_argument(
+        "--native-http", action="store_true", help="Exercise the standalone Workshop MCP endpoint."
+    )
     parser.add_argument(
         "--probe", action="store_true", help="Exercise controlled actions inside the copied save."
     )

@@ -1,6 +1,7 @@
 extends RefCounted
 ## One MCP dispatcher for the embedded endpoint and the standalone stdio host.
 
+const JsonSize := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_size.gd")
 const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
 const Jobs := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/jobs.gd")
 const CATALOG := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.json"
@@ -13,6 +14,7 @@ const SKILL_FOR_PROMPT := {"compare_rebuild": "upload-labs-compare-rebuild",
 	"investigate_idle": "upload-labs-investigate-idle", "inspect_resources": "upload-labs-trace-resources"}
 var catalog: Dictionary
 var tools := {}
+var graph_pages := {}
 var service: RefCounted
 var live: Callable
 var jobs := Jobs.new()
@@ -53,7 +55,7 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 	if revision != null and revision not in VERSIONS:
 		return failure(id, -32022, "Unsupported protocol version.", {"requested": str(revision), "supported": VERSIONS})
 	var modern: bool = revision == MODERN
-	if modern and (not meta.get("io.modelcontextprotocol/clientInfo") is Dictionary or not meta.get("io.modelcontextprotocol/clientCapabilities") is Dictionary):
+	if modern and (not meta.get("io.modelcontextprotocol/clientInfo", {}) is Dictionary or not meta.get("io.modelcontextprotocol/clientCapabilities") is Dictionary):
 		return failure(id, -32602, "Missing MCP client metadata.")
 	var method: String = msg.method
 	if not msg.has("id"):
@@ -88,7 +90,8 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 			var args = p.get("arguments", {})
 			if not args is Dictionary or args.size() != 1 or not args.get(argument) is String:
 				return failure(id, -32602, "Expected a selection for " + argument + ".")
-			var body: String = catalog.instructions[SKILL_FOR_PROMPT[name_]] + "\n\nPlayer selection: " + JSON.stringify(args)
+			var selection := "{" + JSON.stringify(argument) + ": " + JSON.stringify(args[argument]) + "}"
+			var body: String = catalog.instructions[SKILL_FOR_PROMPT[name_]] + "\n\nPlayer selection: " + selection
 			return complete(id, {"messages": [{"role": "user", "content": {"type": "text", "text": body}}]}, modern)
 		"resources/read":
 			return await _read_resource(id, p.get("uri"), modern)
@@ -105,7 +108,7 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 				progress.call(token, 0, "Waiting for a simulation tick")
 			var value: Dictionary
 			if name_ in LEGACY:
-				value = await _legacy(name_, args)
+				value = await _legacy(name_, args, owner)
 			else:
 				value = await service.call_tool(name_, args, owner, id, tools[name_].outputSchema)
 			if report and not value.has("error"):
@@ -132,13 +135,15 @@ func _read_resource(id: Variant, uri: Variant, modern: bool) -> Dictionary:
 		var raw: Dictionary = await live.call("get_resource_info", {"resource_id": resource_id})
 		if raw.has("error"):
 			return failure(id, -32002, str(raw.error.get("message", "Resource unavailable.")), raw.error)
+		if not Schema.accepts(raw.get("result"), catalog.resourceSchema) or raw.result.id != resource_id:
+			return failure(id, -32603, "The game returned an invalid resource definition.")
 		text_ = JSON.stringify(raw.result, "", false, true)
 		mime = "application/json"
 	else:
-		return failure(id, -32002, "Unknown resource.")
+		return failure(id, -32602, "Unknown resource.")
 	return complete(id, {"contents": [{"uri": uri, "mimeType": mime, "text": text_}]}, modern, catalog.text.has(uri))
 
-func _legacy(name_: String, args: Dictionary) -> Dictionary:
+func _legacy(name_: String, args: Dictionary, owner: String) -> Dictionary:
 	var params := {}
 	for key in args:
 		if args[key] != null:
@@ -149,6 +154,13 @@ func _legacy(name_: String, args: Dictionary) -> Dictionary:
 		params.erase("include_ports")
 		if detailed or params.get("include_neighbors", false) or params.has("categories") or params.has("group_ids"):
 			method = "get_detailed_graph" if detailed else "get_filtered_graph"
+	if method == "get_graph_page" and params.has("cursor"):
+		var cursor: String = params.cursor
+		if cursor.is_empty() or params.size() != 1:
+			return domain("bad_request", "Continue with the nonempty cursor alone.", "input")
+		var page = graph_pages.get(cursor.get_slice(".", 0))
+		if page == null or page.owner != owner or page.expires < Time.get_ticks_msec():
+			return domain("cursor_expired", "Start a new traversal in this client workspace.", "history")
 	var raw: Dictionary = await live.call(method, params)
 	if raw.has("error"):
 		var err: Dictionary = raw.error
@@ -166,9 +178,20 @@ func _legacy(name_: String, args: Dictionary) -> Dictionary:
 			"supports_graph_filters": null if data.get("status") == "offline" else false,
 			"supports_graph_pages": null if data.get("status") == "offline" else false,
 			"supports_graph_ports": null if data.get("status") == "offline" else false})
+	if method == "get_graph_page" and data.get("next_cursor") is String:
+		var now := Time.get_ticks_msec()
+		for prefix in graph_pages.keys():
+			if graph_pages[prefix].expires < now:
+				graph_pages.erase(prefix)
+		var cursor: String = data.next_cursor
+		if graph_pages.size() >= 64 and not graph_pages.has(cursor.get_slice(".", 0)):
+			return domain("capacity_exceeded", "Wait for a live graph traversal to expire.", "history")
+		graph_pages[cursor.get_slice(".", 0)] = {"owner": owner, "expires": now + 120000}
 	return data
 
 static func _validated(value: Dictionary, schema: Dictionary) -> Dictionary:
+	if not JsonSize.fits(value, 8 * 1024 * 1024):
+		return _tool_result(domain("response_too_large", "Narrow the scope or use get_graph_page.", "output"))
 	if not Schema.accepts(value, schema):
 		return _tool_result(domain("invalid_result", "The result did not match the tool contract.", "output"))
 	return _tool_result(value)

@@ -62,10 +62,10 @@ class Wire:
 
 
 @asynccontextmanager
-async def running_wire(protocol, settings):
+async def running_wire(protocol, settings, *, command=None, env=None):
     p = await asyncio.create_subprocess_exec(
-        str(CLI),
-        env={**os.environ, "UPLOAD_LABS_MCP_SETTINGS": str(settings)},
+        *(command or [str(CLI)]),
+        env={**os.environ, "UPLOAD_LABS_MCP_SETTINGS": str(settings), **(env or {})},
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         limit=1024 * 1024,
@@ -95,6 +95,10 @@ async def running_wire(protocol, settings):
 
 
 class WireTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def wire(revision, settings):
+        return running_wire(revision, settings)
+
     async def asyncSetUp(self):
         self.tick = 0
         self.held = False
@@ -162,9 +166,9 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_real_wire_pages_progress_and_text(self):
-        for protocol in ("2025-03-26", "2025-11-25", MODERN):
+        for protocol in ("2025-03-26", "2025-06-18", "2025-11-25", MODERN):
             with self.subTest(protocol=protocol):
-                async with running_wire(protocol, self.settings) as wire:
+                async with self.wire(protocol, self.settings) as wire:
                     tools, _ = await wire.request("tools/list", {})
                     snapshot = next(t for t in tools["tools"] if t["name"] == "snapshot")
                     self.assertNotIn("ctx", snapshot["inputSchema"].get("properties", {}))
@@ -194,7 +198,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_continuations_validate_original_arguments_before_capture(self):
         for protocol in ("2025-03-26", MODERN):
-            async with running_wire(protocol, self.settings) as wire:
+            async with self.wire(protocol, self.settings) as wire:
                 for tool, extra in (
                     ("query_graph", {"mode": "summary"}),
                     ("compare_snapshots", {"after": None}),
@@ -215,7 +219,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.methods, [])
 
     async def test_manual_budgets_and_retained_handles(self):
-        async with running_wire(MODERN, self.settings) as wire:
+        async with self.wire(MODERN, self.settings) as wire:
             summary = self.payload((await wire.tool("query_graph", {"capture_budget": "extended"}))[0])
             baseline = summary["data"]["snapshot"]["snapshot_id"]
             await wire.tool("diagnose", {"budget": {"money": 10}, "capture_budget": "extended"})
@@ -238,7 +242,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_legacy_mod_keeps_pages_and_reports_upgrade(self):
         self.legacy = True
-        async with running_wire("2025-11-25", self.settings) as wire:
+        async with self.wire("2025-11-25", self.settings) as wire:
             status = self.payload((await wire.tool("get_status"))[0])
             self.assertTrue(status["supports_graph_pages"])
             self.assertFalse(status["supports_snapshots"])
@@ -250,7 +254,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_cancel_pending_start_and_close_active_watch(self):
         for protocol in ("2025-11-25", MODERN):
-            async with running_wire(protocol, self.settings) as wire:
+            async with self.wire(protocol, self.settings) as wire:
                 self.held = True
                 self.entered.clear()
                 self.cancelled.clear()

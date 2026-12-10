@@ -60,7 +60,7 @@ class ReleaseToolsTests(unittest.TestCase):
         media.mkdir(parents=True)
         (media / "workshop-cover.jpg").write_bytes(b"preview")
         (root / "docs/workshop-description.txt").write_text("Gallery", encoding="utf-8")
-        audit = root / "docs/rc-plan.md"
+        audit = root / "docs/rc-0.2.0.md"
         destination = root / "workshop"
         with patch.dict(stage_workshop.__globals__, ROOT=root):
             wrong = sums.replace(digest, "0" * 64)

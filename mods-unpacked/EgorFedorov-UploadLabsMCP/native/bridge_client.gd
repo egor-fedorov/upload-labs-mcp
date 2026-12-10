@@ -9,8 +9,10 @@ var jobs: RefCounted
 var path: String
 var closed := false
 
-func read(method: String, params: Dictionary) -> Dictionary:
-	var config := Local.connection(path)
+func read(method: String, params: Dictionary, cancellation: RefCounted = null) -> Dictionary:
+	var config = await jobs.run(Local.connection.bind(path))
+	if config == null:
+		return Local.problem("capture_busy", "The connection worker is busy.", "connection")
 	if config.has("error"):
 		return config
 	var request := params.duplicate()
@@ -19,7 +21,7 @@ func read(method: String, params: Dictionary) -> Dictionary:
 	if body.size() > 4096:
 		return Local.problem("bad_request", "Select fewer IDs to fit the 4096-byte bridge request.", "input")
 	var peer := StreamPeerTCP.new()
-	var result := await _exchange(peer, config.port, body)
+	var result := await _exchange(peer, config.port, body, cancellation)
 	peer.disconnect_from_host()
 	if result.has("error"):
 		return result
@@ -41,13 +43,15 @@ func read(method: String, params: Dictionary) -> Dictionary:
 		return Local.problem("adapter_incompatible", "The game returned a different object identity.", "bridge")
 	return {"result": raw.result}
 
-func _exchange(peer: StreamPeerTCP, port: int, body: PackedByteArray) -> Dictionary:
+func _exchange(peer: StreamPeerTCP, port: int, body: PackedByteArray, cancellation: RefCounted) -> Dictionary:
 	var sent := 0
 	var deadline := Time.get_ticks_msec() + 8000
 	var data := PackedByteArray()
 	if peer.connect_to_host("127.0.0.1", port) != OK:
 		return Local.problem("not_listening", "Start Upload Labs and check the listening port.", "connection")
 	while not closed and Time.get_ticks_msec() < deadline:
+		if cancellation and cancellation.is_cancelled():
+			return Local.problem("cancelled", "Request cancelled.", "connection")
 		peer.poll()
 		var status := peer.get_status()
 		if status == StreamPeerTCP.STATUS_CONNECTED:

@@ -4,12 +4,14 @@ extends RefCounted
 const Model := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/history_model.gd")
 const TTL := 900.0
 const CURSOR_TTL := 120.0
-const MAX_HANDLES := 32
+const MAX_OWNER_HANDLES := 32
+const MAX_PROCESS_HANDLES := 64
 const PAGE_LIMIT := 16 * 1024
 const CURSOR_RESERVE := "ffffffffffffffffffffffffffffffff.999999999"
 
 var entries := {}
 var used := 0
+var owner_bytes := {}
 var memory_limit := Model.MEMORY_LIMIT
 
 
@@ -31,14 +33,18 @@ func sweep() -> void:
 func put(owner: String, kind: String, value: Variant, cost: int, ttl: float, pending: Array) -> Dictionary:
 	sweep()
 	var count := 0
+	var owner_count := 0
 	for entry in entries.values():
 		if entry.kind == kind:
 			count += 1
-	if count >= MAX_HANDLES or used + cost > memory_limit:
+			if entry.owner == owner:
+				owner_count += 1
+	if owner_count >= MAX_OWNER_HANDLES or count >= MAX_PROCESS_HANDLES or used + cost > memory_limit:
 		return Model.failure("capacity_exceeded", "history", "Release old handles or select a smaller scope to fit the history budget.")
 	var id := token()
 	entries[id] = {"owner": owner, "kind": kind, "value": value, "cost": cost, "expires": now() + ttl, "index": null}
 	used += cost
+	owner_bytes[owner] = owner_bytes.get(owner, 0) + cost
 	pending.append(id)
 	return {"result": id}
 
@@ -58,13 +64,18 @@ func grow(id: String, bytes: int) -> bool:
 	if not entries.has(id) or used + bytes > memory_limit:
 		return false
 	entries[id].cost += bytes
+	owner_bytes[entries[id].owner] += bytes
 	used += bytes
 	return true
 
 
 func drop(id: String) -> void:
 	if entries.has(id):
-		used -= int(entries[id].cost)
+		var entry: Dictionary = entries[id]
+		used -= int(entry.cost)
+		owner_bytes[entry.owner] -= int(entry.cost)
+		if owner_bytes[entry.owner] == 0:
+			owner_bytes.erase(entry.owner)
 		entries.erase(id)
 
 
@@ -106,13 +117,17 @@ static func make_page(result: Dictionary, start: int, first: bool) -> Dictionary
 		"records": [], "offset": start, "total_records": records.size(), "next_cursor": CURSOR_RESERVE,
 		"complete": result.get("complete", true),
 	}, true)
+	if not Model.JsonSize.fits(page, PAGE_LIMIT):
+		return Model.failure("record_too_large", "output", "Query metadata exceeds the page limit.")
 	var size := wire_size(page)
 	if size > PAGE_LIMIT:
 		return Model.failure("record_too_large", "output", "Query metadata exceeds the page limit.")
 	for i in range(start, records.size()):
 		var record = records[i]
-		var encoded := JSON.stringify(record, "", false, true)
-		var added := encoded.to_utf8_buffer().size() + JSON.stringify(encoded).to_utf8_buffer().size() + 2
+		var added := PAGE_LIMIT + 1
+		if Model.JsonSize.fits(record, PAGE_LIMIT - size):
+			var encoded := JSON.stringify(record, "", false, true)
+			added = encoded.to_utf8_buffer().size() + JSON.stringify(encoded).to_utf8_buffer().size() + 2
 		if size + added > PAGE_LIMIT:
 			if page.records.is_empty():
 				return Model.failure("record_too_large", "output", "One record exceeds a page. Narrow the requested detail.")

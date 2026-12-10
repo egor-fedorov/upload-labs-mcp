@@ -1,5 +1,6 @@
 extends Node
 
+const JsonSize := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_size.gd")
 const MOD_MANIFEST := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
 const Graph := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/graph.gd")
 const Pager := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/pager.gd")
@@ -23,53 +24,6 @@ const CAPTURE_BYTES := 8 * 1024 * 1024
 class Encoding:
 	var task := -1
 	var reply := PackedByteArray()
-	var remaining: int
-	var string_sizes := {}
-
-	# Preflight the detached value on the worker. Repeated endpoint strings count at
-	# every occurrence, even when the game represents them with one shared allocation.
-	func fits(value: Variant, exact: bool) -> bool:
-		match typeof(value):
-			TYPE_ARRAY, TYPE_DICTIONARY:
-				var keyed := value is Dictionary
-				remaining -= 2 + maxi(0, value.size() - 1) + (value.size() if keyed else 0)
-				if remaining < 0:
-					return false
-				for item in value:
-					if keyed:
-						if not fits(item, exact) or not fits(value[item], exact):
-							return false
-					elif not fits(item, exact):
-						return false
-			TYPE_STRING, TYPE_STRING_NAME:
-				var word := str(value)
-				if remaining < 2 + word.length():
-					return false
-				if not exact:
-					# A Unicode scalar takes at most six bytes including JSON escaping.
-					remaining -= 2 + 6 * word.length()
-				elif string_sizes.has(word):
-					remaining -= int(string_sizes[word])
-				else:
-					var size := 2
-					for offset in range(0, word.length(), 8192):
-						var part := word.substr(offset, 8192)
-						size += JSON.stringify(part).to_utf8_buffer().size() - 2
-						if size > remaining:
-							return false
-					if string_sizes.size() < 2048:
-						string_sizes[word] = size
-					remaining -= size
-			TYPE_INT, TYPE_FLOAT:
-				remaining -= JSON.stringify(value, "", false, true).length() if exact else 330
-			TYPE_BOOL:
-				remaining -= 4 if value else 5
-			TYPE_NIL:
-				remaining -= 4
-			_:
-				return false
-		return remaining >= 0
-
 	func oversized(message: String) -> PackedByteArray:
 		return (JSON.stringify({"protocol": PROTOCOL, "error": {"code": "snapshot_too_large",
 			"message": message + " Narrow the capture scope."}}) + "\n").to_utf8_buffer()
@@ -77,12 +31,9 @@ class Encoding:
 	func encode(envelope: Dictionary) -> void:
 		if envelope.has("result"):
 			var start := Time.get_ticks_usec()
-			remaining = CAPTURE_BYTES
-			if not fits(envelope.result, false):
-				remaining = CAPTURE_BYTES
-				if not fits(envelope.result, true):
-					reply = oversized("The frozen graph exceeds 8 MiB before serialization.")
-					return
+			if not JsonSize.fits(envelope.result, CAPTURE_BYTES):
+				reply = oversized("The frozen graph exceeds 8 MiB before serialization.")
+				return
 			var frozen := JSON.stringify(envelope.result, "", false, true)
 			var elapsed := Time.get_ticks_usec() - start
 			# Append timing after serialization so the large graph is encoded only once.
@@ -94,15 +45,25 @@ class Encoding:
 		if reply.size() > CAPTURE_BYTES:
 			reply = oversized("The encoded reply including its envelope exceeds 8 MiB.")
 
+class ListenerCheck:
+	var task := -1
+	var issue := {}
+
+	func inspect(tick_signal: Signal) -> void:
+		issue = CaptureClock.listener_issue(tick_signal)
+
+
 class Client:
 	signal captured(envelope: Dictionary)
 	var frozen := {}
+	var cancellation: RefCounted
 	var http: Http
 	var peer: StreamPeerTCP
 	var request := PackedByteArray()
 	var reply := PackedByteArray()
 	var sent := 0
-	var last_activity := Time.get_ticks_msec()
+	var accepted := Time.get_ticks_msec()
+	var last_activity := accepted
 	var scope := {}
 	var budget := ""
 	var desktop := ""
@@ -114,6 +75,7 @@ class Client:
 var pager := Pager.new()
 var clock := CaptureClock.new()
 var encodings: Array[Encoding] = []
+var listener_check: ListenerCheck
 var tickets: Array[Client] = []
 var rpc: RPC
 var last_capture_frame := -1
@@ -282,7 +244,9 @@ func _process(_delta: float) -> void:
 	clock.sync(get_tree())
 	clock.advance_index()
 	for ticket in tickets.duplicate():
-		if ticket.frozen.is_empty() and now - ticket.last_activity > 2000:
+		if ticket.cancellation and ticket.cancellation.is_cancelled():
+			ticket.frozen = _error("cancelled", "Snapshot request cancelled.")
+		elif ticket.frozen.is_empty() and now - ticket.last_activity > 2000:
 			ticket.frozen = _error("consistency_unavailable", "No verified simulation tick arrived before the deadline.")
 		if not ticket.frozen.is_empty():
 			tickets.erase(ticket)
@@ -326,6 +290,8 @@ func _service(client: Client, now: int) -> bool:
 		else:
 			return true
 	if client.reply.is_empty():
+		if now - client.accepted > IDLE_MS:
+			return false
 		var limit := Http.LIMIT if client.http or client.request.is_empty() else REQUEST_LIMIT
 		var available := mini(peer.get_available_bytes(), limit + 1 - client.request.size())
 		if available <= 0:
@@ -341,9 +307,9 @@ func _service(client: Client, now: int) -> bool:
 			var parsed := client.http.read(client.request, port)
 			if parsed.has("response"):
 				client.reply = parsed.response
-			elif parsed.has("message"):
+			elif parsed.has("body"):
 				last_request_ms = now
-				client.http.serve(rpc, parsed.message, client)
+				client.http.serve(rpc, parsed.body, client)
 				return true
 			else:
 				return true
@@ -386,10 +352,17 @@ func _reply(client: Client, response: Dictionary) -> void:
 
 
 func _capture_waiting() -> void:
+	if listener_check != null:
+		if not WorkerThreadPool.is_task_completed(listener_check.task):
+			return
+		WorkerThreadPool.wait_for_task_completion(listener_check.task)
+		listener_check = null
 	if encodings.size() >= 2 or Engine.get_process_frames() == last_capture_frame:
 		return
 	var first: Client
 	for client in clients + tickets:
+		if client.cancellation and client.cancellation.is_cancelled():
+			continue
 		if not client.scope.is_empty() and (first == null or client.last_activity < first.last_activity):
 			first = client
 	if first == null:
@@ -397,15 +370,36 @@ func _capture_waiting() -> void:
 	last_capture_frame = Engine.get_process_frames()
 	var start := Time.get_ticks_usec()
 	clock.sync(get_tree())
-	var issue := clock.post_tick_issue()
+	var issue := clock.issue()
 	var response: Dictionary
 	if first.desktop != clock.desktop_id:
 		response = _error("stale_session", "The desktop changed while waiting for a tick.")
 	elif not issue.is_empty():
 		response = {"error": issue}
 	else:
+		var budget_us := CaptureModel.NORMAL_US if first.budget == "normal" else CaptureModel.EXTENDED_US
+		listener_check = ListenerCheck.new()
+		listener_check.task = WorkerThreadPool.add_task(listener_check.inspect.bind(Signal(clock.tick_source, "tick")), true)
 		response = CaptureModel.new().capture(Graph.active_windows(get_tree()), first.scope, first.budget,
 			clock.stamp(), clock.frames(), start)
+		# Both the listener inspection and the data copy must finish in this
+		# synchronous callback. Never credit an earlier or subsequent witness.
+		if response.has("result"):
+			var deadline := mini(start + budget_us, Time.get_ticks_usec() + CaptureModel.NORMAL_US)
+			while not WorkerThreadPool.is_task_completed(listener_check.task) and Time.get_ticks_usec() < deadline:
+				OS.delay_usec(5)
+			if not WorkerThreadPool.is_task_completed(listener_check.task):
+				response = _error("capture_budget_exceeded", "Listener verification did not finish inside the capture budget.")
+			else:
+				WorkerThreadPool.wait_for_task_completion(listener_check.task)
+				var elapsed := Time.get_ticks_usec() - start
+				if not listener_check.issue.is_empty():
+					response = {"error": listener_check.issue}
+				elif elapsed > budget_us:
+					response = _error("capture_budget_exceeded", "Narrow the selection or request an extended capture.")
+				else:
+					response.result.capture_us = elapsed
+				listener_check = null
 	var scope := first.scope
 	var work: Encoding
 	for client in clients + tickets:
@@ -423,7 +417,7 @@ func _capture_waiting() -> void:
 			client.encoding = work
 
 
-func _native_live(method: String, params: Dictionary) -> Dictionary:
+func _native_live(method: String, params: Dictionary, cancellation: RefCounted = null) -> Dictionary:
 	var request := params.duplicate()
 	request.method = method
 	if method != "capture_snapshot":
@@ -431,6 +425,7 @@ func _native_live(method: String, params: Dictionary) -> Dictionary:
 	if tickets.size() >= MAX_CLIENTS:
 		return _error("capture_busy", "Too many pending snapshot requests.")
 	var ticket := Client.new(null)
+	ticket.cancellation = cancellation
 	var immediate := _handle(request, ticket)
 	if not immediate.is_empty():
 		return immediate
@@ -518,6 +513,9 @@ func _exit_tree() -> void:
 func _stop_listening() -> void:
 	last_request_ms = -1
 	listener.stop()
+	if listener_check != null:
+		WorkerThreadPool.wait_for_task_completion(listener_check.task)
+		listener_check = null
 	for client in clients:
 		if client.http:
 			client.http.disconnected = true

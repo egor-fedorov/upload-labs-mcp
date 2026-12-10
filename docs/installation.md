@@ -1,122 +1,86 @@
 # Installation and connection diagnostics
 
-## Start with the packaged pair
+## Install the mod
 
-Follow the [Workshop and companion quick start](../README.md#install-the-mcp-companion) for a pinned, cross-platform installation. The same computer runs the game and your stdio MCP client.
+The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam subscriptions update when the maintainer publishes the candidate. The published 0.1.0 download uses the earlier Python companion. [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
 
-For a manual install, download the ZIP, wheel and `SHA256SUMS` from the [release](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.1.0). In Steam open **Upload Labs → Manage → Browse local files**. Place the intact ZIP in the `mods` directory next to the executable. Skip this copy when subscribed through Workshop.
+1. Subscribe in Workshop, or put the intact candidate ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
+2. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**. The initial port is `37689`. Enter a port from 1 to 65535 and use **Apply** or **Enter** to save a change.
+3. Choose the connection that your MCP client supports. Both run on the computer with the game. A direct connection opens a local URL while the game runs. The optional stdio client starts on demand and can read saved archives after the game exits.
 
-To install a downloaded wheel in a dedicated environment, run `uv venv --python 3.14` and `uv pip install ./upload_labs_mcp-0.1.0-py3-none-any.whl` in the same directory. Use the absolute path to `.venv/Scripts/upload-labs-mcp.exe` on Windows or `.venv/bin/upload-labs-mcp` on Linux as your MCP client command. Restart the game, load a desktop and enable **Settings → Preferences → MCP Server**. Run the same command with `doctor` to check the selected settings, port and versions. The initial port is `37689`. Press **Enter** or **Apply** after changing the port.
+## Direct HTTP connection
 
-## MCP client configuration
+Choose **Copy MCP URL** in Preferences and paste the complete value into your client as a Streamable HTTP server. Each press generates a fresh workspace key for that client’s cursors, snapshots and observations. Keep the saved URL across connections. Paste a separately copied URL into each additional client. The plain URL shown in Preferences, such as `http://127.0.0.1:37689/mcp`, uses a shared local workspace. Each URL stops accepting connections when the listener is disabled or the game closes.
 
-Run the MCP client and game on the same computer. First run `uvx upload-labs-mcp@0.1.0 doctor` in a terminal and check for `ready`. The client launches the same command without `doctor`. The companion requires Python 3.11 or newer. To select a specific interpreter, put `--python` and `3.14` before the package argument.
-
-**Claude Desktop and Cursor** use an `mcpServers` entry. Merge it into the existing Claude Desktop configuration under **Settings → Developer → Edit Config**, or into Cursor’s user `~/.cursor/mcp.json`. Restart the client or reload its configured servers.
-
-```json
-{
-  "mcpServers": {
-    "upload_labs": {
-      "command": "uvx",
-      "args": ["upload-labs-mcp@0.1.0"]
-    }
-  }
-}
-```
-
-If a desktop application cannot find `uvx`, use the absolute path printed by `(Get-Command uvx).Source` in PowerShell or `command -v uvx` on Linux. For example, a Windows JSON command can use `"C:/Users/YOUR_NAME/.local/bin/uvx.exe"`. [Claude Desktop local servers](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [Cursor MCP setup](https://cursor.com/docs/context/mcp)
-
-**Claude Code** can register the stdio server from a terminal.
-
-```sh
-claude mcp add --transport stdio --scope user upload_labs -- uvx upload-labs-mcp@0.1.0
-```
-
-Check the entry with `claude mcp get upload_labs`. [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
-
-**VS Code** uses a `servers` object in `.vscode/mcp.json` or the editor-managed user MCP configuration.
+For example, a VS Code user MCP configuration accepts the following shared URL. Use your copied URL in the `url` field for an individual workspace.
 
 ```json
 {
   "servers": {
     "upload_labs": {
-      "type": "stdio",
-      "command": "uvx",
-      "args": ["upload-labs-mcp@0.1.0"]
+      "type": "http",
+      "url": "http://127.0.0.1:37689/mcp"
     }
   }
 }
 ```
 
-Use **MCP: List Servers** to start the entry, then ask for `get_status()` and `list_groups()`. [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+Claude Code users can register the URL with `claude mcp add --transport http --scope user upload_labs 'http://127.0.0.1:37689/mcp'`. Replace the quoted URL with the one from Preferences. Load a desktop and ask the client to call `get_status()`, then `list_groups()`. A cloud-hosted connector cannot reach the game’s loopback interface. [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration) · [Claude Code MCP guide](https://code.claude.com/docs/en/mcp)
 
-**GitHub wheel alternative.** To launch the exact wheel from GitHub use the following diagnostic command. For stdio clients, use the same executable and arguments through `upload-labs-mcp`.
+## Stdio, offline archives and doctor
 
-```sh
-uvx --python 3.14 --from https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.1.0/upload_labs_mcp-0.1.0-py3-none-any.whl upload-labs-mcp doctor
-```
+1. In Preferences click **Prepare local client**. This explicitly copies and verifies the bundled program, the host’s Godot runtime and its license notices into a versioned directory under the game profile’s `upload-labs-mcp/clients`. Wait for **Local client ready**. The mod starts no helper during installation.
+2. Click **Copy stdio configuration**. Merge its `upload_labs` entry into the client’s `mcpServers` configuration. Claude Desktop uses **Settings → Developer → Edit Config**. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"`. Preserve each array element as one argument so spaces and Unicode in the profile path survive. Restart or reload the configured server. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+3. Click **Copy doctor command**. Run it in PowerShell on Windows or a shell on Linux. Append `--json` for the machine-readable report. The output includes the runtime and server versions, the selected settings and archive paths, endpoint or connection stage, and the next action. A ready desktop exits with 0. The game can be closed when diagnosing the connection, reading resources and prompts, listing archives or reopening an archive for analysis.
 
-## Installation matrix
+On Windows the client launches the bundled EXE directly. Under Proton the mod prepares the Linux executable and translates the active game’s profile to the host filesystem. On Linux and Proton the generated command invokes `/bin/sh` with the packaged launcher and a literal executable path. The launcher sets the user's execute permission if necessary and replaces itself with the Godot process. A filesystem mounted `noexec` can still serve direct HTTP. Use a Steam library on an executable filesystem for the local client.
 
-| Configuration | Evidence |
+### Paths and precedence
+
+The generated command passes `--settings` and `--archives` explicitly. These correspond to **Copy settings path** and the game profile’s `upload-labs-mcp/archives-v2` directory. Consequently, multiple libraries and other installed copies of the game do not compete for selection. Use the configuration generated in the save/profile you intend to query. A custom Proton prefix needs its actual `STEAM_COMPAT_DATA_PATH` visible to the game so that the Windows and Linux paths can be matched.
+
+For manual commands the helper chooses `--settings FILE`, then `UPLOAD_LABS_MCP_SETTINGS`, then an explicit Proton prefix and detected Steam installations. It uses the enabled flag and port in that file. If the file is absent, a valid `UPLOAD_LABS_MCP_PORT` allows a connection to an explicitly chosen port. `--archives DIR` overrides the archive directory next to the selected settings. The native helper also looks for older schema-1 archives in `%LOCALAPPDATA%\Upload Labs MCP\snapshots` on Windows or `$XDG_STATE_HOME/upload-labs-mcp/snapshots` on Linux. An empty Linux state variable defaults to `~/.local/state`. The game and helper share new archives in the active game profile.
+
+| Configuration | Coverage |
 | --- | --- |
-| Windows, Steam | Clean Windows runner with the installed wheel and a packaged Godot fixture. A native Windows Steam game session remains unverified. |
-| CachyOS, system Steam, Windows depot under Proton | Reference setup on build 26834449, game 3.0.16, embedded Godot 4.7.2, bundled Godot Mod Loader 7.0.1. The installed depot is 3606891. |
-| Additional Steam libraries and custom Proton prefix | Discovery is covered by fixtures. Set `STEAM_COMPAT_DATA_PATH` when launching the MCP process against a separate prefix. |
-| Native Linux depot | Experimental. Steam lists depot 3606892 with executable `Upload Labs.x86_64`. Native settings discovery is tested on fixtures. The isolated anonymous SteamCMD attempt for the RC received a license error for the public Linux manifest. A real licensed native run is outstanding. |
-| Ubuntu Steam Snap | Experimental. Fixtures cover the Snap data directory, an additional Steam library, Proton discovery and duplicate installations. |
-| Steam Flatpak | Experimental. Discovery covers the application-specific Steam roots and Linux data directory on fixtures. Real Flatpak startup and external-library permissions remain unverified. |
+| CachyOS, system Steam, Windows game under Proton | Reference game configuration. The generated client uses host Linux paths in the selected Proton prefix. See the candidate record for actual game and release ZIP checks. |
+| Windows x86-64 | Windows portable runtime and a real inherited-pipe test in the packaged CI matrix. A Windows Steam gameplay session requires separate verification. |
+| Native Linux x86-64 | Packaged client exercised on a Linux host. The game’s native Steam depot has a separate gameplay verification gate. |
+| Steam Flatpak, Snap, external libraries, non-default prefixes | The generated config targets the active profile. Host client access to the profile and execution on its mount are required. Live Flatpak and Snap installations remain experimental. |
+| Other host architectures | Use direct HTTP if the game and adapter run there. The bundled local clients target x86-64. |
 
-With Flatpak or Snap, `~/.local/share/Steam` may point into the sandbox while `/home` points to `/var/home`. In this layout, doctor reports the sandbox's settings file for the native Linux game. Linux fixtures cover both combinations of symlinks.
+The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Candidate verification record](rc-0.2.0.md)
 
-Both Valve depots use app ID `3606890`. Installation metadata identifies the active depot, and the resolver checks for its executable. On the reference machine, the native data directory exists alongside the installed Windows build because it contains schematics and Steam Cloud metadata. A directory alone cannot identify the active runtime. See the [Godot data path rules](https://docs.godotengine.org/en/stable/tutorials/io/data_paths.html), [Proton prefix locations](https://github.com/ValveSoftware/Proton/wiki/Proton-FAQ#how-does-proton-manage-wine-prefixes) and [Steam Flatpak external-library guidance](https://github.com/flathub/com.valvesoftware.Steam/wiki#i-want-to-add-external-disk-for-steam-libraries).
+## Diagnose a failed connection
 
-## Select a profile
-
-Explicit settings paths select a profile for both stdio and diagnostics. Pass the path as an argument to your MCP server command or set `UPLOAD_LABS_MCP_SETTINGS` in the server's environment.
-
-```bash
-.venv/bin/upload-labs-mcp --settings "/absolute/path/to/upload-labs-mcp.json"
-.venv/bin/upload-labs-mcp doctor --settings "/absolute/path/to/upload-labs-mcp.json" --json
-```
-
-Both `upload-labs-mcp --settings FILE doctor --json` and `upload-labs-mcp doctor --settings FILE --json` check one profile. Use `upload-labs-mcp --version` to print the companion version even with the game closed.
-
-The resolver uses these sources in order.
-
-1. `--settings` or `UPLOAD_LABS_MCP_SETTINGS`. An explicit missing, malformed or unreadable file produces `invalid_config`.
-2. `STEAM_COMPAT_DATA_PATH`, pointing at a Proton prefix's parent directory containing `pfx`. The settings file is `pfx/drive_c/users/steamuser/AppData/Roaming/Upload Labs/upload-labs-mcp.json`.
-3. Steam library discovery. `UPLOAD_LABS_MCP_STEAM_ROOT` selects a directory containing `steamapps` and its library list. On Windows the resolver uses the current user’s Steam registry path and Program Files, follows libraryfolders.vdf and reads `%APPDATA%\Upload Labs\upload-labs-mcp.json`. Saved analysis archives default to `%LOCALAPPDATA%\Upload Labs MCP\snapshots`. On Linux the default search includes `$XDG_DATA_HOME/Steam`, `~/.steam/steam`, the Snap library under `~/snap/steam/common/.local/share/Steam`, and the Steam Flatpak roots under `~/.var/app/com.valvesoftware.Steam`. The resolver checks each listed library, deduplicates aliases and reports multiple valid installations. For Proton, it uses `steamapps/compatdata/3606890`. For native Linux it uses `$XDG_DATA_HOME/Upload Labs/upload-labs-mcp.json` in the matching host, Flatpak or Snap data directory. When the variable is missing or empty, the default host `XDG_DATA_HOME` is `~/.local/share`.
-
-Saved settings determine the port and whether the bridge is enabled. When the discovered profile has no settings file, `UPLOAD_LABS_MCP_PORT` supplies the port, followed by default `37689`. Enter a decimal port between 1 and 65535. A saved disabled flag suppresses the connection attempt. Each tool call reads the current settings so port changes are effective in the same MCP session.
-
-## Use the doctor report
-
-`upload-labs-mcp doctor --json` returns the discovered game directories, builds, manual, unpacked and Workshop mod copies, Python package and SDK versions, selected settings path, enabled state, port, its source, and the result of one four-second loopback probe. A ready desktop exits with 0. Other outcomes exit with 1. Run this command from the same environment as the MCP client.
-
-| Stage or code | Next action |
+| Result | Next action |
 | --- | --- |
-| `invalid_config` | Read the reported path. Correct the explicit path, fix Steam library access, or apply a valid port in game to rewrite malformed mod settings. |
-| `ambiguous_installation` | Inspect the listed executables and specify the active profile with `--settings`. |
-| `disabled` | Enable the bridge in game. |
-| `not_listening` | Start the game, verify that the mod is installed once, and compare the selected port to Preferences. |
-| `loading` | Load a desktop and repeat the check. |
-| `timeout` or `connection_lost` | Retry after loading and check whether the game has stopped or the port changed. |
-| `protocol_mismatch` or `invalid_reply` | Confirm that the listener on the selected port is Upload Labs. |
-| `version_mismatch` | Compare the wheel version, on-disk ZIP versions and the running mod. Reinstall the matching pair and restart the game and MCP client. |
-| `adapter_incompatible` or `consistency_unavailable` | Read the expected and running game versions and the adapter message. For a version mismatch, try the live graph tools if the desktop is ready. For a stopped or altered timer, resume the simulation or inspect mods that change tick scheduling. Stored snapshots can still be analyzed offline. |
+| Settings panel is missing | Check the in-game loader list, restart after subscription, remove duplicate manual or unpacked copies, and open the desktop’s Preferences. |
+| Cannot bind the configured port | Apply an unused local port. Copy the new HTTP URL into the client. A prepared stdio client reads the active profile settings. |
+| `disabled`, `settings_missing`, `config_invalid` | Compare the selected path with **Copy settings path**. Enable the server and apply the port in the active profile. |
+| `not_listening`, `timeout` or `connection_lost` | Open the game, check listening status and port, then retry after the current load. |
+| Desktop loading or adapter incompatible | Finish loading, resume the simulation if required, and check the game version against the adapter report. Inspect live groups if the status advertises live reads. |
+| The local client bundle is missing or fails a checksum | Reinstall the complete Workshop ZIP and press **Prepare local client** again. A failed update keeps the last verified installation. If an already-installed directory is corrupt, close that helper and move only the directory named in the error aside before retrying. |
+| Proton host path unavailable | Check that Steam supplied a matching `STEAM_COMPAT_DATA_PATH` to the game. The panel verifies the two names identify the same directory. Direct HTTP remains available while resolving the profile. |
+| Clipboard unavailable | The panel displays the copied value in its feedback line. Use the URL or command from there. |
+| Old results or missing archives in another client | Check its workspace URL and profile archive directory. Temporary snapshots and watches belong to the client workspace. Use an explicit archive for a later process or game session. |
 
 ## Update, roll back or remove
 
-Keep the previous wheel and a backup of the current ZIP outside all mod discovery directories. Close the game, replace the ZIP in `mods`, update the same venv with `.venv/bin/python -m pip install --upgrade /path/to/the/new.whl`, restart the game and reconnect the MCP client. The JSON file in game user data holds the enabled switch and port across updates. Compare `doctor` output before and after the change.
+Close the game, let Steam update the Workshop item or replace the manual ZIP, then restart. The game profile retains its settings and archive directory. Direct HTTP clients can keep the same keyed URL if the port matches. For stdio, choose **Prepare local client**, then restart the client using its existing configuration. Preparation installs each version in a separate directory and verifies its bytes before activation. A running helper can finish using the previous version. To roll back, reinstall the previous ZIP and prepare it again. The same registration will start that version.
 
-When switching from an unpublished development build, use the ZIP and wheel from the same build even if the old version number is equal or higher. Replace the ZIP and install the exact wheel in a fresh venv, or run `.venv/bin/python -m pip install --force-reinstall ./upload_labs_mcp-0.1.0-py3-none-any.whl` in the dedicated environment. Restart the game and reconnect the client.
+During migration, the 0.1.0 Python companion can still use the legacy read bridge. Once the new client works, remove the old client registration and its environment if you no longer use it. Keeping the historical Python package on disk does not start it.
 
-If both `Egorf-UploadLabsMCP` and `EgorFedorov-UploadLabsMCP` appear, move the legacy ZIP outside `mods`. A Workshop subscription and a manual ZIP can also supply duplicate copies. Manage the subscription in Steam. Roll back by restoring the previous ZIP and wheel as a pair.
+To remove the mod, disable it in game, exit, unsubscribe or remove the manual ZIP, and unregister the MCP entry. With all local clients stopped, its versioned helper directories can be removed from `upload-labs-mcp/clients`. Keep any archives you want under `archives-v2` or the legacy snapshot location. Game saves share the enclosing profile directory.
 
-To remove the integration, disable the in-game listener, close the game, remove the mod ZIP or unsubscribe from its Workshop item, unregister the stdio server in the client, and uninstall the package from its environment. User settings and any explicitly archived snapshots can be kept for a later installation. Avoid removing the game's data directory, which also holds saves and schematics.
+## Build a candidate
 
-## Candidate build
+Building requires Python 3.11+ and the Godot 4.7.2 editor on the developer machine. Download the official 4.7.2 export template TPZ or supply the extracted `linux_release.x86_64` and `windows_release_x86_64.exe`. The builder verifies the TPZ when supplied and the SHA-256 of both selected engines in all modes. The common PCK contains the same native scripts and catalog paths used in the mod. Engine notices and the mod’s MIT license are included. [Godot template release](https://github.com/godotengine/godot-builds/releases/tag/4.7.2-stable) · [Godot license](https://godotengine.org/license/)
 
-In a Python environment containing `setuptools==84.2.1`, run `python scripts/build_rc.py --out dist/rc-0.1.0`. The command builds two wheel source copies and two deterministic ZIPs, verifies package versions and hashes, and writes the pair and `SHA256SUMS` into the chosen directory. Use a clean destination for a different version. The candidate uses the same three-part numeric version in both packages because the bundled loader validates that format. Identify local candidate iterations by commit and SHA-256. A version tag is only needed when preparing a GitHub Release.
+```sh
+uv run --managed-python --python 3.11.16 --no-project python scripts/build_rc.py --templates /path/to/Godot_v4.7.2-stable_export_templates.tpz --out dist/rc
+UPLOAD_LABS_TEST_MOD_ZIP="$PWD/dist/rc/EgorFedorov-UploadLabsMCP.zip" \
+  uv run --locked python -m unittest discover -s tests -p test_packaged_client.py -v
+```
+
+The build constructs a fresh PCK and one ZIP twice, compares SHA-256 and writes the verified ZIP and `SHA256SUMS`. The package gate mounts this ZIP through Godot, prepares the host client, runs doctor, exchanges live JSON-RPC messages over inherited OS pipes and checks EOF shutdown. The official MCP SDK then reopens a Python archive, checks a named resource and reads a new archive in a fresh native process. Release CI repeats the check on Windows and Linux. Publishing uses the reviewed artifact. [Release procedure](launch.md)

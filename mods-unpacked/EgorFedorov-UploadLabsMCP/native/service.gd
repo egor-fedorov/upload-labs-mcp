@@ -144,7 +144,11 @@ func _capture(raw: Variant, budget: String, request: Request) -> Dictionary:
 		return _cancelled()
 	var params: Dictionary = normalized.result
 	params.budget = budget
-	var reply = await live.call("capture_snapshot", params)
+	var reply: Variant
+	if live.get_argument_count() >= 3:
+		reply = await live.call("capture_snapshot", params, request)
+	else:
+		reply = await live.call("capture_snapshot", params)
 	if request.is_cancelled() or closed:
 		return _cancelled()
 	if not reply is Dictionary:
@@ -355,18 +359,19 @@ func _observe(args: Dictionary, request: Request) -> Dictionary:
 		if watches.size() >= MAX_WATCHES:
 			return Model.failure("capacity_exceeded", "observation", "Four observations are already active.")
 		var start := History.now()
+		var first_read := Request.new(request.owner)
 		var state := {
 			"status": "running", "reason": null, "samples": 0, "missed": 0, "ticks": {}, "context": null,
 			"scope": scope_.result, "interval_seconds": interval, "duration_seconds": duration,
 			"max_samples": samples, "memory_limit_bytes": mib * 1024 * 1024, "rows": [],
-			"started": start, "due": start + interval, "inflight": request, "owner": request.owner,
+			"started": start, "due": start + interval, "inflight": first_read, "owner": request.owner,
 		}
 		var handle := history.put(request.owner, "watch", state, Model.charge(state), INF, request.pending)
 		if handle.has("error"):
 			return handle
 		id = handle.result
 		watches[id] = state
-		await _sample(id, state, request)
+		await _sample(id, state, first_read)
 		return _cancelled() if request.is_cancelled() else {"result": Observation.info(id, state)}
 	if not id or args.get("scope") != null or action not in ["read", "stop"]:
 		return _bad("Use a scope to start, or a watch ID to read or stop.")
@@ -470,11 +475,9 @@ func pump() -> void:
 	for id in watches.keys():
 		var state: Dictionary = watches[id]
 		if now >= state.started + state.duration_seconds:
-			if state.inflight != null and state.samples + state.missed == 0:
-				# The start request owns the first read; it must return a watch report.
-				continue
 			if state.inflight != null:
 				state.inflight.cancel()
+				_gap(id, state, {"reason": "sample_deadline", "at_seconds": now - state.started})
 			_finish(id, state, "duration")
 			continue
 		if state.inflight != null or now < state.due:

@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -38,7 +39,11 @@ def digest(path: Path) -> str:
 
 
 def mod_version() -> str:
-    return json.loads((ROOT / MOD / "manifest.json").read_text(encoding="utf-8"))["version_number"]
+    version = json.loads((ROOT / MOD / "manifest.json").read_text(encoding="utf-8"))["version_number"]
+    rpc = (ROOT / MOD / "native/rpc.gd").read_text(encoding="utf-8")
+    if not re.search(rf'^const VERSION := "{re.escape(version)}"$', rpc, re.MULTILINE):
+        raise ValueError("The native server version must match the game manifest.")
+    return version
 
 
 def runtime_sources() -> dict[Path, Path]:
@@ -72,23 +77,8 @@ def template_files(directory: Path, work: Path) -> dict[str, Path]:
     return result
 
 
-def pack_program(work: Path, sources: dict[Path, Path], godot: str) -> Path:
-    cli = MOD / "native/stdio.gd"
-    if cli not in sources:
-        raise ValueError(f"Missing native companion entry point: {cli}")
+def pack_program(work: Path, files: dict[str, str], name: str, godot: str) -> Path:
     companion = ROOT / "companion"
-    files = {
-        path.as_posix(): str(source)
-        for path, source in sources.items()
-        if path.is_relative_to(MOD / "native")
-    }
-    files.update(
-        {
-            "project.godot": str(companion / "project.godot"),
-            "main.tscn": str(companion / "main.tscn"),
-            ".godot/global_script_class_cache.cfg": str(companion / "classes.cfg"),
-        }
-    )
     inputs = work / "inputs.json"
     inputs.write_text(json.dumps(files), encoding="utf-8")
     (work / "project.godot").write_text("config_version=5\n", encoding="utf-8")
@@ -102,7 +92,7 @@ def pack_program(work: Path, sources: dict[Path, Path], godot: str) -> Path:
     version = subprocess.check_output([godot, "--version"], env=env, text=True).strip()
     if not version.startswith(GODOT_VERSION + ".stable."):
         raise ValueError(f"Expected Godot {GODOT_VERSION}.stable, found {version}.")
-    output = work / "analyzer.pck"
+    output = work / name
     subprocess.run(
         [
             godot,
@@ -129,9 +119,22 @@ def build(target: Path, templates: Path, godot: str = "godot") -> None:
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         work = Path(temp).resolve()
         binaries = template_files(templates, work)
-        pck = pack_program(work, sources, godot)
+        program = {
+            p.as_posix(): str(source) for p, source in sources.items() if p.is_relative_to(MOD / "native")
+        }
+        activation = MOD / "native/activation.gd"
+        bootstrap = {
+            "project.godot": str(ROOT / "companion/project.godot"),
+            "main.tscn": str(ROOT / "companion/main.tscn"),
+            ".godot/global_script_class_cache.cfg": str(ROOT / "companion/classes.cfg"),
+            "bootstrap.gd": str(ROOT / "companion/bootstrap.gd"),
+            activation.as_posix(): str(sources[activation]),
+        }
+        loader = pack_program(work, bootstrap, "bootstrap.pck", godot)
+        pck = pack_program(work, program, "program.pck", godot)
         payload = {
             "program.bin": pck,
+            "bootstrap.bin": loader,
             "launch.sh": ROOT / "companion/launch.sh",
             "MCP-LICENSE.txt": ROOT / "LICENSE",
         }

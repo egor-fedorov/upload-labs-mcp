@@ -18,13 +18,17 @@ PROMPTS = {
 
 
 class SkillWireTests(unittest.IsolatedAsyncioTestCase):
+    @staticmethod
+    def wire(revision, settings):
+        return running_wire(revision, settings)
+
     def setUp(self):
         data = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.settings = data / "settings.json"
         self.settings.write_text(json.dumps({"enabled": False, "port": 37689}))
 
     async def test_extension_discovery_and_integrity_offline(self):
-        async with running_wire(MODERN, self.settings) as wire:
+        async with self.wire(MODERN, self.settings) as wire:
             discovery, _ = await wire.request("server/discover", {})
             caps = discovery["capabilities"]
             self.assertIn("resources", caps)
@@ -65,7 +69,7 @@ class SkillWireTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(failure.exception.args[0]["error"]["code"], -32602)
 
     async def test_legacy_prompts_use_packaged_skill_instructions(self):
-        async with running_wire("2025-11-25", self.settings) as wire:
+        async with self.wire("2025-11-25", self.settings) as wire:
             resources, _ = await wire.request("resources/list", {})
             available = {item["uri"]: item for item in resources["resources"]}
             for name, (prompt, selection) in PROMPTS.items():

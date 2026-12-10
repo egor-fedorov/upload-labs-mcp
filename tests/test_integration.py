@@ -4,7 +4,7 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
+import sysconfig
 import tempfile
 import unittest
 from contextlib import contextmanager
@@ -15,7 +15,7 @@ from zipfile import ZipFile
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
-CLI = Path(sys.executable).with_name("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
+CLI = Path(sysconfig.get_path("scripts")) / ("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
 ROOT = Path(__file__).resolve().parents[1]
 STEAMAPPS = Path("Steam Library/steamapps")
 ROAMING = (

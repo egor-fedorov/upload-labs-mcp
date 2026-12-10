@@ -1,6 +1,7 @@
 extends RefCounted
 ## Copies the host client only on the player's explicit request. No process is started.
 
+const Activation := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/activation.gd")
 const BUNDLE := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/companion"
 const INSTALL := "user://upload-labs-mcp/clients"
 const ARCHIVES := "user://upload-labs-mcp/archives-v2"
@@ -68,7 +69,7 @@ func configure(mod_version: String, settings_file: String) -> String:
 		host = "windows-x86_64"
 	else:
 		return "The local client is available for x86-64 Linux and Windows. Connect using the MCP URL."
-	targets = { "program.bin": "analyzer.pck" }
+	targets = {"bootstrap.bin": "analyzer.pck"}
 	targets[host + ".bin"] = "analyzer.exe" if host == "windows-x86_64" else "analyzer"
 	if host == "linux-x86_64":
 		targets["launch.sh"] = "launch.sh"
@@ -81,14 +82,14 @@ func configure(mod_version: String, settings_file: String) -> String:
 	var metadata = JSON.parse_string(text)
 	if not metadata is Dictionary or metadata.get("format") != 1 or metadata.get("version") != version or not metadata.get("files") is Dictionary:
 		return "The local client manifest does not match the installed mod. Reinstall the complete ZIP."
-	for key in targets:
+	for key in targets.keys() + ["program.bin"]:
 		var file = metadata.files.get(key)
 		if not file is Dictionary or not file.get("sha256") is String or file.sha256.length() != 64 or not file.sha256.is_valid_hex_number(false):
 			return "The local client has an invalid checksum in its manifest."
 		if not (file.get("size") is float or file.get("size") is int) or file.size != floor(file.size) or file.size <= 0 or file.size > MAX_FILE:
 			return "The local client has an invalid size in its manifest."
 	files = metadata.files
-	fingerprint = host + "-" + text.sha256_text()
+	fingerprint = files["program.bin"].sha256
 	return ""
 
 
@@ -99,13 +100,20 @@ func _plain_file(directory: DirAccess, target: String) -> bool:
 func installed() -> bool:
 	if fingerprint.is_empty():
 		return false
-	var directory := DirAccess.open(root.path_join(fingerprint))
-	if directory == null or DirAccess.open(root).is_link(fingerprint):
+	var parent := DirAccess.open(root)
+	if parent == null or parent.is_link(_runtime_name()):
+		return false
+	var directory := DirAccess.open(root.path_join(_runtime_name()))
+	if directory == null or directory.is_link("programs") or Activation.digest(directory, Activation.latest(directory)) != fingerprint:
 		return false
 	for key in targets:
 		if not _plain_file(directory, targets[key]):
 			return false
-	return true
+	return directory.change_dir("programs") == OK and _plain_file(directory, fingerprint + ".pck")
+
+
+func _runtime_name() -> String:
+	return host + "-v1"
 
 
 func prepare() -> String:
@@ -121,11 +129,52 @@ func prepare() -> String:
 			return "Cannot create the local client directory."
 		if parent.change_dir(name) != OK:
 			return "Cannot open the local client directory."
-	if parent.is_link(fingerprint):
+	var runtime := _runtime_name()
+	if parent.is_link(runtime):
 		return "The installed client directory is redirected."
-	var final := root.path_join(fingerprint)
-	if parent.dir_exists(fingerprint):
-		return _verify_existing(final)
+	var final := root.path_join(runtime)
+	var preparation := _verify_existing(final) if parent.dir_exists(runtime) else _install_runtime(parent, runtime)
+	if not preparation.is_empty():
+		return preparation
+	var dir := DirAccess.open(final)
+	if dir == null or dir.is_link("programs"):
+		return "Cannot open the local client program directory."
+	if not dir.dir_exists("programs") and dir.make_dir("programs") != OK and not dir.dir_exists("programs"):
+		return "Cannot create the local client program directory."
+	var programs := DirAccess.open(final.path_join("programs"))
+	var name_ := fingerprint + ".pck"
+	if programs == null or programs.is_link(name_):
+		return "The local program path is unavailable or redirected."
+	var staged := ".prepare-" + Crypto.new().generate_random_bytes(16).hex_encode()
+	if not programs.file_exists(name_):
+		var error := _copy_verified("program.bin", programs.get_current_dir().path_join(staged))
+		if error.is_empty() and not programs.file_exists(name_) and programs.rename(staged, name_) != OK and not programs.file_exists(name_):
+			error = "Cannot install the verified program."
+		if programs.file_exists(staged):
+			programs.remove(staged)
+		if not error.is_empty():
+			return error
+	if not _plain_file(programs, name_) or FileAccess.get_sha256(programs.get_current_dir().path_join(name_)) != fingerprint:
+		return "The prepared program failed verification. Move the damaged pack aside and prepare again."
+	var previous := Activation.latest(dir)
+	if Activation.digest(dir, previous) == fingerprint:
+		return ""
+	var generation := 1 if previous.is_empty() else previous.substr(2, 16).to_int() + 1
+	var marker := "g-%016d-" % generation + Crypto.new().generate_random_bytes(16).hex_encode()
+	var file := FileAccess.open(final.path_join(staged), FileAccess.WRITE)
+	if file == null:
+		return "Cannot write the active program record."
+	var written := file.store_string(fingerprint)
+	file.flush()
+	var write_error := file.get_error()
+	file.close()
+	if not written or write_error != OK or dir.rename(staged, marker) != OK:
+		dir.remove(staged)
+		return "Cannot activate the verified program. The previous preparation is available."
+	return ""
+
+
+func _install_runtime(parent: DirAccess, runtime: String) -> String:
 	var temp_name := ".prepare-" + Crypto.new().generate_random_bytes(16).hex_encode()
 	if parent.make_dir(temp_name) != OK:
 		return "Cannot create the staging directory."
@@ -135,14 +184,11 @@ func prepare() -> String:
 		error = _copy_verified(key, temp.path_join(targets[key]))
 		if not error.is_empty():
 			break
-	if error.is_empty() and parent.rename(temp_name, fingerprint) != OK:
-		if parent.dir_exists(fingerprint) and not parent.is_link(fingerprint):
-			error = _verify_existing(final)
-		else:
-			error = "Cannot activate the verified client directory."
+	if error.is_empty() and parent.rename(temp_name, runtime) != OK:
+		error = _verify_existing(root.path_join(runtime)) if parent.dir_exists(runtime) and not parent.is_link(runtime) else "Cannot activate the verified runtime."
 	if parent.dir_exists(temp_name):
-		for name in targets.values():
-			var path := temp.path_join(name)
+		for name_ in targets.values():
+			var path := temp.path_join(name_)
 			if FileAccess.file_exists(path):
 				DirAccess.remove_absolute(path)
 		parent.remove(temp_name)
@@ -154,7 +200,7 @@ func _verify_existing(path: String) -> String:
 	for key in targets:
 		var name: String = targets[key]
 		if dir == null or not _plain_file(dir, name) or FileAccess.get_sha256(path.path_join(name)) != files[key].sha256:
-			return "An existing client file failed verification. Move this directory aside, then prepare again: " + host_root.path_join(fingerprint)
+			return "An existing client file failed verification. Move this directory aside, then prepare again: " + host_root.path_join(_runtime_name())
 	return ""
 
 
@@ -182,7 +228,7 @@ func _copy_verified(key: String, destination: String) -> String:
 
 
 func configuration() -> Dictionary:
-	var directory := host_root.path_join(fingerprint)
+	var directory := host_root.path_join(_runtime_name())
 	var args: Array = ["--settings", settings, "--archives", archives]
 	if host == "linux-x86_64":
 		return {"command": "/bin/sh", "args": [directory.path_join("launch.sh"), directory.path_join("analyzer")] + args}

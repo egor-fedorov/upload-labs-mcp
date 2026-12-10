@@ -56,7 +56,7 @@ Port details include the resource, current count, production, required amount, a
 
 The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
 
-Use `get_node` on a returned ID for port measurements. IDs last for the lifetime of the node in the current game session. Refresh the graph after `node_not_found`, or call `list_groups` after `group_not_found` or `unknown_category`. If a development build lacks filter support, the Python server can still read the full graph and individual nodes. Install the mod ZIP from the same build as the wheel and restart Upload Labs to enable filtering.
+If a running adapter lacks filtering, full-graph and individual-node reads remain available. Update the mod and restart Upload Labs to enable its newer tools.
 
 ### Reading a large save
 

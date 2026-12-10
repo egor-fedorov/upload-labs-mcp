@@ -36,6 +36,44 @@
       "name": "inspect_resources"
     }
   ],
+  "resourceSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Description"
+      },
+      "id": {
+        "title": "Id",
+        "type": "string"
+      },
+      "name": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Name"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "title": "Resource",
+    "type": "object"
+  },
   "resourceTemplates": [
     {
       "description": "Read one resource definition from the running game, including entries added by mods.",

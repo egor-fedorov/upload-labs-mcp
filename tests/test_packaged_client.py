@@ -26,6 +26,7 @@ class Profile:
             "XDG_DATA_HOME": str(self.data),
             "XDG_CONFIG_HOME": str(path / "config"),
             "XDG_CACHE_HOME": str(path / "cache"),
+            "XDG_STATE_HOME": str(path / "state"),
             "APPDATA": str(self.data),
             "LOCALAPPDATA": str(path / "local"),
         }
@@ -73,6 +74,7 @@ class InstallerTests(unittest.TestCase):
         archive = path / "installer-fixture.zip"
         host = "windows-x86_64" if os.name == "nt" else "linux-x86_64"
         files = {
+            "bootstrap.bin": b"test launcher",
             "program.bin": b"test program",
             host + ".bin": b"stand-in binary",
             "Godot-LICENSE.txt": b"license",
@@ -80,11 +82,13 @@ class InstallerTests(unittest.TestCase):
             "MCP-LICENSE.txt": b"project license",
             "launch.sh": b"test script",
         }
-        meta = {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()}
 
         def write_bundle(version, damage=False):
+            files["program.bin"] = f"test program {version}".encode()
+            meta = {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()}
             with ZipFile(archive, "w", compression=ZIP_DEFLATED) as out:
-                out.write(ROOT / MOD / "client_installer.gd", f"{MOD}/client_installer.gd")
+                for source in ("client_installer.gd", "native/activation.gd"):
+                    out.write(ROOT / MOD / source, f"{MOD}/{source}")
                 out.writestr(f"{MOD}/manifest.json", json.dumps({"version_number": version}))
                 out.writestr(
                     f"{MOD}/companion/bundle.json",
@@ -97,7 +101,7 @@ class InstallerTests(unittest.TestCase):
         parent = profile.profile / "upload-labs-mcp/clients"
         write_bundle("0.2.0", damage=True)
         self.assertIn("verification", profile.install(archive, success=False)["error"])
-        self.assertEqual(list(parent.iterdir()), [])
+        self.assertEqual(list(parent.rglob("g-*")), [])
         write_bundle("0.2.0")
         original = profile.install(archive)
         self.assertFalse(original["already_installed"])
@@ -107,7 +111,12 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("verification", profile.install(archive, success=False)["error"])
         self.assertEqual(list(parent.iterdir()), [installed])
         write_bundle("0.2.1")
-        self.assertNotEqual(profile.install(archive)["config"], original["config"])
+        self.assertEqual(profile.install(archive)["config"], original["config"])
+        self.assertEqual(len(list(installed.glob("g-*"))), 2)
+        write_bundle("0.2.0")
+        self.assertEqual(profile.install(archive)["config"], original["config"])
+        newest = sorted(installed.glob("g-*"))[-1]
+        self.assertEqual(newest.read_text(), hashlib.sha256(b"test program 0.2.0").hexdigest())
         (installed / "analyzer.pck").write_bytes(b"modified")
         write_bundle("0.2.0")
         self.assertIn("failed verification", profile.install(archive, success=False)["error"])
@@ -117,6 +126,116 @@ class InstallerTests(unittest.TestCase):
     PACKAGE and shutil.which("godot"), "set UPLOAD_LABS_TEST_MOD_ZIP for the native release gate"
 )
 class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
+    def test_existing_registration_follows_verified_upgrade_and_rollback(self):
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        profile = Profile(path)
+        assert PACKAGE is not None
+        original = profile.install(Path(PACKAGE))["config"]
+        marker = path / "revision.gd"
+        marker.write_text(
+            'extends RefCounted\nfunc start(tree):\n\tprint("upgrade-test")\n\ttree.quit()\n'
+            "func poll(_delta):\n\treturn false\nfunc close():\n\tpass\n",
+            encoding="utf-8",
+        )
+        sources = path / "sources.json"
+        sources.write_text(json.dumps({f"{MOD}/native/stdio_runtime.gd": str(marker)}))
+        program = path / "update.pck"
+        subprocess.run(
+            [
+                "godot",
+                "--headless",
+                "--no-header",
+                "--path",
+                str(path),
+                "--script",
+                str(ROOT / "companion/pack.gd"),
+                "--",
+                str(sources),
+                str(program),
+            ],
+            env=profile.env,
+            check=True,
+            timeout=30,
+        )
+        overlay = path / "update.zip"
+        with ZipFile(PACKAGE) as release, ZipFile(overlay, "w", compression=ZIP_DEFLATED) as update:
+            for name in ("client_installer.gd", "native/activation.gd", "manifest.json"):
+                update.writestr(f"{MOD}/{name}", release.read(f"{MOD}/{name}"))
+            bundle_path = f"{MOD}/companion/bundle.json"
+            bundle = json.loads(release.read(bundle_path))
+            data = program.read_bytes()
+            bundle["files"]["program.bin"] = {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+            update.writestr(bundle_path, json.dumps(bundle))
+            update.writestr(f"{MOD}/companion/program.bin", data)
+
+        def version():
+            return subprocess.check_output(
+                [original["command"], *original["args"], "--version"], env=profile.env, text=True, timeout=15
+            ).strip()
+
+        self.assertEqual(profile.install(overlay)["config"], original)
+        self.assertEqual(version(), "upgrade-test")
+        self.assertEqual(profile.install(Path(PACKAGE))["config"], original)
+        self.assertEqual(version(), "upload-labs-mcp 0.2.0")
+
+    async def test_sdk_reopens_archived_python_snapshot_in_a_new_native_process(self):
+        from mcp import Client
+        from mcp.client.stdio import StdioServerParameters, stdio_client
+        from test_analysis import make_graph
+
+        from upload_labs_mcp.contracts import SnapshotDoc
+        from upload_labs_mcp.history import History
+
+        path = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        profile = Profile(path)
+        assert PACKAGE is not None
+        cfg = profile.install(Path(PACKAGE))["config"]
+        legacy_root = (
+            Path(profile.env["LOCALAPPDATA"]) / "Upload Labs MCP"
+            if os.name == "nt"
+            else Path(profile.env["XDG_STATE_HOME"]) / "upload-labs-mcp"
+        )
+        history = History(state_dir=legacy_root)
+        doc = make_graph(["Источник", "consumer"], [("Источник", "output", "consumer", "input")])
+        for node in doc["nodes"]:
+            for port in node["ports"]:
+                port["metrics"] = {
+                    key: {"state": "unavailable" if port[key] is None else "observed", "unit": None}
+                    for key in ("count", "required", "production")
+                }
+        SnapshotDoc.model_validate(doc)
+        captured = history.capture(doc, "live_capture")
+        saved = history.save(captured["snapshot_id"], name="Перестройка")
+        params = StdioServerParameters(command=cfg["command"], args=cfg["args"], env=profile.env)
+
+        async def call(client, tool_name, **kwargs):
+            result = await client.call_tool(tool_name, kwargs)
+            self.assertFalse(result.is_error, result.content)
+            assert result.structured_content
+            return result.structured_content["data"]
+
+        async with asyncio.timeout(30):
+            async with Client(stdio_client(params)) as client:
+                listed = await call(client, "list_archives", query="ПЕРЕСТРОЙ")
+                self.assertEqual(listed["records"][0]["archive_id"], saved["archive_id"])
+                handle = await call(client, "snapshot", action="open", archive_id=saved["archive_id"])
+                self.assertEqual(handle["session_id"], doc["session_id"])
+                summary = await call(client, "query_graph", snapshot_id=handle["snapshot_id"])
+                self.assertEqual((summary["selected_nodes"], summary["connections"]), (2, 1))
+                self.assertEqual(summary["snapshot"]["source"], "imported")
+                native_copy = await call(
+                    client, "snapshot", action="save", snapshot_id=handle["snapshot_id"], name="Native copy"
+                )
+            async with Client(stdio_client(params)) as restarted:
+                opened = await call(
+                    restarted, "snapshot", action="open", archive_id=native_copy["archive_id"]
+                )
+                self.assertNotEqual(opened["snapshot_id"], handle["snapshot_id"])
+                resource = await call(
+                    restarted, "query_graph", mode="resources", snapshot_id=opened["snapshot_id"]
+                )
+                self.assertTrue(any(row.get("resource") == "chips" for row in resource["records"]), resource)
+
     async def test_real_stdio_pipes_eof_doctor_and_game_offline(self):
         base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         # Spaces, Unicode and shell metacharacters must survive the literal argv configuration.

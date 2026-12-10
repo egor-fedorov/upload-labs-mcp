@@ -11,7 +11,7 @@ const LOCK := ".native-write-lock"
 
 var roots := []
 var quota := ARCHIVE_LIMIT
-var id_pattern := RegEx.create_from_string("^[0-9a-f]{32}$")
+var id_pattern := RegEx.create_from_string(r"\A[0-9a-f]{32}\z")
 var name_pattern := RegEx.create_from_string(r"\A(?: |[^\p{C}\p{Z}]){1,128}\z")
 
 
@@ -102,12 +102,14 @@ func open_archive(id: Variant, schema: Dictionary) -> Dictionary:
 	return Model.failure("archive_not_found", "archive", "This archive does not exist in the configured snapshot directories.")
 
 
-func _usage(dir: DirAccess) -> Dictionary:
+func _usage(dir: DirAccess, cancel: Callable) -> Dictionary:
 	var size := 0
 	if dir.list_dir_begin() != OK:
 		return _io("Could not check the snapshot archive quota.")
 	var entry := dir.get_next()
 	while not entry.is_empty():
+		if cancel.call():
+			return _cancelled()
 		var ext := entry.get_extension()
 		var stem := entry.get_basename()
 		if not dir.current_is_dir() and not dir.is_link(entry):
@@ -135,7 +137,7 @@ static func _write(path: String, data: PackedByteArray) -> bool:
 
 
 func _commit(dir: DirAccess, doc: Dictionary, name: Variant, cancel: Callable) -> Dictionary:
-	var usage := _usage(dir)
+	var usage := _usage(dir, cancel)
 	if usage.has("error"):
 		return usage
 	var bytes := JSON.stringify(doc, "", false, true).to_utf8_buffer()

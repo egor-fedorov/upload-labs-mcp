@@ -42,7 +42,7 @@ jobs:
           echo "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011  $RUNNER_TEMP/templates.tpz" | sha256sum --check
           unzip -q "$RUNNER_TEMP/templates.tpz" templates/linux_release.x86_64 templates/windows_release_x86_64.exe -d .godot
       - name: Build and compare two complete Workshop ZIPs
-        run: python scripts/build_rc.py --templates .godot/templates --out dist/rc
+        run: uv run --managed-python --python 3.11.16 --no-project python scripts/build_rc.py --templates .godot/templates --out dist/rc
       - name: Check the version in the tagged ZIP
         if: github.ref_type == 'tag'
         run: |
@@ -94,15 +94,15 @@ jobs:
       - name: Verify the Workshop artifact
         shell: bash
         run: cd dist/rc && sha256sum --check SHA256SUMS
-      - name: Test the generated native client command and real OS pipes
-        run: python -m unittest discover -s tests -p test_packaged_client.py -v
-      - name: Test the Python reference client against the packaged mod
+      - name: Install the test SDK and historical Python reference
         env:
           SDK_CONSTRAINT: ${{ matrix.sdk }}
         shell: bash
-        run: |
-          python -m pip install . "$SDK_CONSTRAINT"
-          python -m unittest discover -s tests -v
+        run: python -m pip install . "$SDK_CONSTRAINT"
+      - name: Test native pipes and SDK archive replay on the host OS
+        run: python -m unittest discover -s tests -p test_packaged_client.py -v
+      - name: Test compatibility against the packaged mod
+        run: python -m unittest discover -s tests -v
       - name: Record large-graph measurements
         if: runner.os == 'Linux' && matrix.python == '3.14'
         run: |

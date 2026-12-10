@@ -4,7 +4,7 @@ import asyncio
 import json
 
 
-async def check_codex(url, cwd):
+async def check_codex(url, cwd, expected_tools=None):
     process = await asyncio.create_subprocess_exec(
         "codex",
         "app-server",
@@ -51,7 +51,7 @@ async def check_codex(url, cwd):
         name = "factory_probe"
         listing = await send("mcpServerStatus/list", {"serverName": name, "detail": "toolsAndAuthOnly"})
         entry = next(row for row in listing["data"] if row["name"] == name)
-        assert set(entry["tools"]) == {"get_status", "list_groups", "probe_capture"}
+        assert set(entry["tools"]) == (expected_tools or {"get_status", "list_groups", "probe_capture"})
         thread = await send(
             "thread/start",
             {"cwd": str(cwd), "ephemeral": True, "sandbox": "read-only", "approvalPolicy": "never"},

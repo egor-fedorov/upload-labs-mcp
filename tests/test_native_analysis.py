@@ -260,7 +260,7 @@ class NativeAnalysis(unittest.TestCase):
             logs = run.stdout + run.stderr
             self.assertEqual(run.returncode, 0, logs)
             self.assertNotIn("SCRIPT ERROR", logs)
-            results = json.loads((path / "out.json").read_text())["results"]
+            results = json.loads((path / "out.json").read_text(encoding="utf-8"))["results"]
         self.assertEqual(len(results), len(cases))
         for case, actual in zip(cases, results, strict=True):
             with self.subTest(case=case):

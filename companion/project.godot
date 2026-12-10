@@ -3,7 +3,7 @@ config_version=5
 [application]
 config/name="Upload Labs MCP"
 config/features=PackedStringArray("4.7", "GL Compatibility")
-run/main_loop_type="FactoryAnalyzerCLI"
+run/main_loop_type="FactoryAnalyzerBootstrap"
 run/main_scene="res://main.tscn"
 run/flush_stdout_on_print=true
 

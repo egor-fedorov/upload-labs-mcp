@@ -87,6 +87,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             await stage(project, "branch")
             url = base_url + "?client=" + "a" * 32
             async with Client(url, read_timeout_seconds=12) as client:
+                self.assertEqual(client.protocol_version, "2026-07-28")
                 self.assertEqual({t.name for t in (await client.list_tools()).tools}, NAMES)
                 status = await read(client, "get_status")
                 self.assertEqual((status["server_version"], status["status"]), ("0.2.0", "ready"))

@@ -83,10 +83,16 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 				return _filter_error("bad_request", "%s must contain nonempty strings." % key)
 
 	var categories: Array = request.get("categories", [])
-	var known := {} if categories.is_empty() else _category_counts(entries)
+	var unchecked := {}
 	for category in categories:
-		if not known.has(category):
-			return _filter_error("unknown_category", "Unknown category '%s'." % category)
+		unchecked[category] = true
+	# A matching desktop window proves its category exists. A category without a
+	# live member still needs checking against the game's complete type registry.
+	if not unchecked.is_empty() and request.has("group_ids"):
+		var problem := _verify_categories(unchecked, entries)
+		if problem:
+			return problem
+		unchecked.clear()
 
 	var members := {}
 	var group_ids: Array = request.get("group_ids", [])
@@ -105,6 +111,7 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 					members[member] = true
 
 	var selected := {}
+	var category_by_type := {}
 	var visited := 0
 	for window in (windows.get_children() if candidates == null else candidates):
 		if capture != null:
@@ -113,9 +120,28 @@ static func select_windows(windows: Node, entries: Dictionary, request: Dictiona
 				return capture.failure
 		if window.is_queued_for_deletion() or (not group_ids.is_empty() and not members.has(window)):
 			continue
-		if categories.is_empty() or _category(entries.get(_window_type(window))) in categories:
-			selected[str(window.get_instance_id())] = window
+		if not categories.is_empty():
+			var kind := _window_type(window)
+			if not category_by_type.has(kind):
+				category_by_type[kind] = _category(entries.get(kind))
+			var category: String = category_by_type[kind]
+			if category not in categories:
+				continue
+			unchecked.erase(category)
+		selected[str(window.get_instance_id())] = window
+	if not unchecked.is_empty():
+		var problem := _verify_categories(unchecked, entries)
+		if problem:
+			return problem
 	return {"selected": selected}
+
+
+static func _verify_categories(requested: Dictionary, entries: Dictionary) -> Dictionary:
+	var known := _category_counts(entries)
+	for category in requested:
+		if not known.has(category):
+			return _filter_error("unknown_category", "Unknown category '%s'." % category)
+	return {}
 
 
 static func snapshot(windows: Node, entries: Dictionary, selection: Variant = null, include_neighbors := false, include_ports := false) -> Dictionary:
@@ -256,6 +282,8 @@ static func _neighbor(port, windows: Node, capture = null) -> Variant:
 		return null
 	if not is_instance_valid(port) or port.is_queued_for_deletion():
 		return null
+	if capture != null and capture.resolved_ports.has(port):
+		return capture.resolved_ports[port]
 	var window: Node = port.get_parent()
 	while window != null and window.get_parent() != windows:
 		if window.is_queued_for_deletion():
@@ -267,7 +295,10 @@ static func _neighbor(port, windows: Node, capture = null) -> Variant:
 		return null
 	if window == null:
 		return null
-	return _endpoint(window, port)
+	var point := _endpoint(window, port)
+	if capture != null:
+		capture.resolved_ports[port] = point
+	return point
 
 
 static func _targets(port: Node, windows: Node, capture = null) -> Array:

@@ -15,6 +15,9 @@ var failure := {}
 var resources: Dictionary
 var process_inputs := {}
 var endpoint_indexes := {}
+# Endpoints are reused by physical links, upstream inputs and active transfer lists.
+# This map is private to one synchronous capture at the stock tick boundary.
+var resolved_ports := {}
 var detailed := false
 
 

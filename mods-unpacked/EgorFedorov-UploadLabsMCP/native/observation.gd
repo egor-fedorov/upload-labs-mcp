@@ -2,6 +2,7 @@ extends RefCounted
 ## Pure transformations of detached samples. A gap breaks every interval estimate.
 
 const Analysis := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/analysis.gd")
+const Values := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/analysis_values.gd")
 const Model := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/history_model.gd")
 
 
@@ -85,22 +86,6 @@ static func _stock(row: Dictionary) -> Dictionary:
 	return result
 
 
-static func _number_order(a: Variant, b: Variant) -> int:
-	# Mixing a double with an exact stock can round distinct int64s to equality.
-	if a is float and b is int:
-		return -_number_order(b, a)
-	if a is int and b is float:
-		if b >= 9223372036854775808.0:
-			return -1
-		if b < -9223372036854775808.0:
-			return 1
-		var lower := int(floorf(b))
-		if a == lower:
-			return 0 if b == floorf(b) else -1
-		return 1 if a > lower else -1
-	return 0 if a == b else (1 if a > b else -1)
-
-
 static func _trends(prev: Dictionary, row: Dictionary, old: Dictionary, current: Dictionary, trends: Dictionary) -> void:
 	if prev.is_empty() or row.tick <= prev.tick or row.monotonic_ms <= prev.monotonic_ms:
 		return
@@ -117,7 +102,7 @@ static func _trends(prev: Dictionary, row: Dictionary, old: Dictionary, current:
 				"resource": key[2], "unit": key[3], "first_tick": prev.tick,
 				"increased": 0, "decreased": 0, "unchanged": 0,
 			}
-		var direction := _number_order(current[key], old[key])
+		var direction := Values.order(current[key], old[key])
 		var item: Dictionary = trends[key]
 		item["increased" if direction > 0 else ("decreased" if direction < 0 else "unchanged")] += 1
 		item.last_tick = row.tick
@@ -142,7 +127,14 @@ static func _measurement_records(row: Dictionary, records: Array) -> void:
 
 static func _append_sorted(records: Array, values: Dictionary) -> void:
 	var keys := values.keys()
-	keys.sort()
+	if not keys.is_empty() and keys[0] is Array:
+		keys.sort_custom(func(a: Array, b: Array) -> bool:
+			for i in a.size():
+				if a[i] != b[i]:
+					return false if a[i] == null else (true if b[i] == null else a[i] < b[i])
+			return false)
+	else:
+		keys.sort()
 	for key in keys:
 		records.append(values[key])
 

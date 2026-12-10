@@ -4,6 +4,7 @@ import argparse
 import re
 import shutil
 import tempfile
+import zlib
 from pathlib import Path
 
 from build_mod import MOD, ROOT, add_build_args, build, digest, mod_version
@@ -31,6 +32,12 @@ def main() -> None:
     add_build_args(parser)
     parser.add_argument("--out", type=Path, default=ROOT / "dist/rc")
     args = parser.parse_args()
+    if zlib.ZLIB_RUNTIME_VERSION != "1.3.2":
+        raise SystemExit(
+            "Release compression requires upstream zlib 1.3.2. Use uv run --managed-python "
+            "--python 3.11.16 --no-project python scripts/build_rc.py with the same arguments. "
+            "For a development ZIP, scripts/build_mod.py accepts the host compressor."
+        )
     version = mod_version()
     check_release_links(ROOT, version)
     target = args.out.resolve()

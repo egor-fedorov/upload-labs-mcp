@@ -188,7 +188,15 @@ func post_tick_issue(wait_for_reboot := true) -> Dictionary:
 	var problem := issue(wait_for_reboot)
 	if not problem.is_empty():
 		return problem
-	for connection in tick_source.get_signal_connection_list("tick"):
+	return listener_issue(Signal(tick_source, "tick"))
+
+
+static func listener_issue(tick_signal: Signal) -> Dictionary:
+	# Godot explicitly supports concurrent signal operations. No scene values
+	# or connected callables are read or invoked on a worker.
+	if tick_signal.is_null():
+		return {"code": "consistency_unavailable", "message": "The simulation tick signal disappeared."}
+	for connection in tick_signal.get_connections():
 		if int(connection.flags) & Object.CONNECT_DEFERRED:
 			return {"code": "consistency_unavailable", "message": "A deferred tick listener prevents a verified post-tick capture."}
 	return {}

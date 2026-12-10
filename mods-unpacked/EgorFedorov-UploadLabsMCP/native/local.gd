@@ -1,39 +1,48 @@
 extends RefCounted
+## Native entry points for selecting storage and resolving the game's local bridge.
 
-const Wire := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_wire.gd")
+const Discovery := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/discovery.gd")
 
-static func environment(name_: String, fallback: String) -> String:
-	var value := OS.get_environment(name_)
-	return value if not value.is_empty() else fallback
 
 static func legacy_dirs() -> Array:
-	if OS.get_name() == "Windows":
-		var base := OS.get_environment("LOCALAPPDATA")
-		return [base.path_join("Upload Labs MCP/snapshots")] if not base.is_empty() else []
-	var state := environment("XDG_STATE_HOME", OS.get_environment("HOME").path_join(".local/state"))
-	return [state.path_join("upload-labs-mcp/snapshots")]
+	var discovery := Discovery.new()
+	var roots := []
+	var state := discovery.pick("XDG_STATE_HOME", discovery.pick("HOME", "").path_join(".local/state"))
+	var prefix := discovery.pick("STEAM_COMPAT_DATA_PATH", "")
+	if discovery.windows:
+		var data := discovery.pick("LOCALAPPDATA", discovery.home.path_join("AppData/Local"))
+		roots.append(data.path_join("Upload Labs MCP/snapshots"))
+		# When the game runs in Proton, 0.1.0's Linux client saved in the host's XDG root.
+		if not prefix.is_empty() or discovery.env.has("WINEPREFIX") or DirAccess.dir_exists_absolute("Z:/"):
+			var host_state := state.replace("\\", "/")
+			if host_state.begins_with("/"):
+				host_state = "Z:" + host_state
+			if host_state.to_upper().begins_with("Z:/"):
+				roots.append(host_state.path_join("upload-labs-mcp/snapshots"))
+	else:
+		if state.is_absolute_path():
+			roots.append(state.path_join("upload-labs-mcp/snapshots"))
+		if not prefix.is_empty():
+			roots.append(prefix.path_join("pfx/drive_c/users/steamuser/AppData/Local/Upload Labs MCP/snapshots"))
+	return roots
+
+
+static func resolve(explicit: String = "", inventory: bool = false) -> Dictionary:
+	return Discovery.new().resolve(explicit, inventory)
+
 
 static func settings_path(explicit: String) -> String:
-	if not explicit.is_empty():
-		return explicit
-	return environment("UPLOAD_LABS_MCP_SETTINGS", OS.get_data_dir().path_join("Upload Labs/upload-labs-mcp.json"))
+	var report := resolve(explicit)
+	var path = report.settings_file
+	return path if path is String else OS.get_data_dir().path_join(Discovery.SETTINGS)
 
-static func connection(path: String) -> Dictionary:
-	var env_port := OS.get_environment("UPLOAD_LABS_MCP_PORT")
-	if not FileAccess.file_exists(path):
-		if not env_port.is_empty() and env_port.is_valid_int() and env_port.to_int() >= 1 and env_port.to_int() <= 65535:
-			return {"port": env_port.to_int()}
-		return problem("settings_missing", "Apply the MCP settings in Preferences or pass --settings FILE.", "settings")
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null or file.get_length() > 8192:
-		return problem("config_invalid", "The settings file is unreadable or oversized.", "settings")
-	var raw := Wire.parse_bytes(file.get_buffer(file.get_length()))
-	var cfg = raw.get("result")
-	if not cfg is Dictionary or not cfg.get("enabled") is bool or not cfg.get("port") is int or cfg.port < 1 or cfg.port > 65535:
-		return problem("config_invalid", "Apply valid MCP settings in the game.", "settings")
-	if not cfg.enabled:
-		return problem("disabled", "Enable the MCP server in Preferences.", "settings")
-	return {"port": cfg.port}
+
+static func connection(explicit: String) -> Dictionary:
+	var report := resolve(explicit)
+	if report.enabled is bool and not report.enabled and not report.has("error"):
+		report.merge(problem("disabled", "Enable the MCP server in Upload Labs Preferences.", "settings"))
+	return report
+
 
 static func problem(code: String, message: String, stage: String) -> Dictionary:
 	return {"error": {"code": code, "message": message, "stage": stage}}

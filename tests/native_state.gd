@@ -1,0 +1,291 @@
+extends SceneTree
+## Exercises the shared state machine without starting Steam or opening a socket.
+
+const Native := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
+const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
+const History := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/history.gd")
+var service := Native.new()
+var catalog := {}
+var primary: String
+var tick := 0
+var session := "game"
+var freeze := false
+var hold := false
+var waiting := false
+var failures := []
+var pressure_replies := {}
+var last_reply := {}
+var last_scope := {}
+var last_budget := ""
+var fail_capture := ""
+signal resume_capture
+
+
+func _initialize() -> void:
+	var opts := OS.get_cmdline_user_args()
+	primary = opts[1]
+	service.configure(_read, primary, [opts[2]])
+	var spec = JSON.parse_string(FileAccess.get_file_as_string("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.json"))
+	for tool in spec.tools:
+		catalog[tool.name] = tool.outputSchema
+	run.call_deferred(Array(opts))
+
+
+func _process(_delta: float) -> bool:
+	service.pump()
+	return false
+
+
+func _read(method: String, params: Dictionary, request: RefCounted) -> Dictionary:
+	assert(method == "capture_snapshot")
+	last_scope = params.duplicate()
+	last_budget = params.budget
+	last_scope.erase("budget")
+	if hold:
+		waiting = true
+		await resume_capture
+		waiting = false
+		if request.is_cancelled():
+			return {"error": {"code": "cancelled", "message": "Capture cancelled at the live callback."}}
+	if fail_capture:
+		return {"error": {"code": fail_capture, "message": "Simulated capture failure."}}
+	if not freeze:
+		tick += 1
+	var count := {"state": "exact_integer", "kind": "stock", "unit": "files", "exact": str(9007199254740993 + tick)}
+	var gone := {"state": "unavailable", "unit": null}
+	return {"result": {
+		"schema_version": 1, "session_id": session, "desktop_id": "desktop", "game_version": "3.0.16",
+		"phase": "post_tick", "tick": tick, "monotonic_ms": tick * 50, "sim_time": tick * 0.05, "time_multiplier": 1,
+		"captured_at": "2026-12-01T10:00:00Z", "scope": last_scope, "external_node_ids": [], "connections": [], "groups": [],
+		"nodes": [{"id": "p", "type": "storage", "name": "Buffer", "paused": false, "category": "hacking",
+			"settings": {"processing": false}, "ports": [{"id": "in", "name": "Input", "direction": "input",
+			"source": null, "targets": [], "resource": "files", "count": null, "required": null, "production": null,
+			"metrics": {"count": count, "required": gone, "production": gone}}]}],
+		"test_extension": "x".repeat(4096),
+	}}
+
+
+func expect(condition: bool, message: String) -> void:
+	if not condition:
+		failures.append(message)
+		printerr("TEST FAILURE: ", message)
+
+
+func tool(name_: String, args: Dictionary, owner := "alice", id: Variant = null) -> Dictionary:
+	return await service.call_tool(name_, args, owner, id, catalog[name_])
+
+
+func code(reply: Dictionary) -> String:
+	return reply.get("error", {}).get("code", "")
+
+
+func pressure_start(id: int) -> void:
+	pressure_replies[id] = await tool("observe", {"action": "start"}, "pressure", id)
+
+
+func pressure() -> void:
+	hold = true
+	# Repeated cancellations leave enough capacity for another concurrent start,
+	# even while the old live reads are still blocked.
+	for i in 12:
+		pressure_start(i)
+		if i >= 3:
+			expect(service.watches.size() == 4, "four reserved starts")
+			var full := await tool("observe", {"action": "start"}, "newcomer")
+			expect(code(full) == "capacity_exceeded", "active watch pressure")
+			service.cancel_request("pressure", i - 3)
+			expect(service.watches.size() == 3, "cancel immediately releases slot")
+	expect(service.watches.size() == 3, "three surviving starts")
+	service.close_owner("pressure")
+	release_capture()
+	await process_frame
+	expect(pressure_replies.size() == 12 and service.watches.is_empty(), "all pending reads see disconnect")
+	for reply in pressure_replies.values():
+		expect(code(reply) == "cancelled", "cancelled writer did not leave a handle")
+	var tiny := History.new()
+	for i in 32:
+		expect(tiny.put("clientA", "cursor", {}, 100, 1, []).has("result"), "workspace cursor slots")
+	expect(tiny.put("clientA", "cursor", {}, 100, 1, []).has("error"), "workspace cap")
+	expect(tiny.put("clientB", "cursor", {}, 100, 1, []).has("result"), "different workspace has slots")
+	tiny.drop_owner("clientA")
+	expect(tiny.used == 100 and tiny.owner_bytes == {"clientB": 100}, "independent memory accounting")
+
+
+func held_call(name_: String, args: Dictionary) -> void:
+	last_reply = await tool(name_, args, "alice", 31)
+
+
+func release_capture() -> void:
+	hold = false
+	resume_capture.emit()
+
+
+func run(args: Array) -> void:
+	match args[0]:
+		"runtime": await exercise()
+		"archives": await files(args[3], args[4], args[5])
+		"race": await race(args[3])
+	service.close()
+	print(JSON.stringify({"failures": failures}))
+	quit(0 if failures.is_empty() else 1)
+
+
+func exercise() -> void:
+	var captured := await tool("snapshot", {"scope": {"categories": ["hacking", "hacking"]}, "budget": "extended"})
+	expect(captured.has("data"), "capture: " + str(captured))
+	if not captured.has("data"):
+		return
+	var id: String = captured.data.snapshot_id
+	expect(last_budget == "extended" and captured.data.scope.categories == ["hacking"], "wire scope normalization")
+	expect(captured.data.source == "live_capture" and captured.data.node_count == 1, "live snapshot reference")
+	var other := await tool("query_graph", {"snapshot_id": id}, "bob")
+	expect(code(other) == "snapshot_expired", "private snapshot")
+	var summary := await tool("query_graph", {"snapshot_id": id})
+	expect(summary.get("data", {}).get("snapshot", {}).get("source") == "retained", "summary schema: " + str(summary))
+	expect(service.history.entries[id].index != null, "per-snapshot graph index")
+	var change := await tool("compare_snapshots", {"before": id, "capture_budget": "extended"})
+	expect(change.has("data") and change.data.before_id == id and change.data.after_id != id, "comparison " + str(change))
+	var before := service.history.entries.size()
+	session = "another"
+	for name_ in ["diagnose", "compare_snapshots"]:
+		var stale := await tool(name_, {"before": id})
+		expect(code(stale) == "stale_session" and service.history.entries.size() == before, "failed baseline transaction " + str(stale))
+	session = "game"
+	var failed := await service.call_tool("snapshot", {}, "alice", null, {"type": "string"})
+	expect(code(failed) == "invalid_result" and service.history.entries.size() == before, "output validation rollback")
+	var hold_bad := await service.call_tool("snapshot", {"action": "release", "snapshot_id": id}, "alice", null, {"type": "string"})
+	expect(code(hold_bad) == "invalid_result" and service.history.entries.has(id), "uncommitted release")
+	await tool("query_graph", {"mode": "path", "node_id": "p", "target_id": "unknown", "max_depth": 2})
+	expect(last_scope.node_ids == ["p"] and last_scope.radius == 2 and last_scope.include_neighbors, "local path capture")
+	var saved := await tool("snapshot", {"action": "save", "snapshot_id": id, "name": "  Straße  "})
+	expect(saved.has("data") and saved.data.name == "Straße", "unicode archive save: " + str(saved))
+	if not saved.has("data"):
+		return
+	var listed := await tool("list_archives", {"query": "STRASSE"})
+	expect(listed.has("data") and listed.data.records.size() == 1, "case-folded archive name")
+	var opened := await tool("snapshot", {"action": "open", "archive_id": saved.data.archive_id}, "bob")
+	expect(opened.has("data") and opened.data.source == "imported", "archive re-open: " + str(opened))
+	var blocked := await tool("observe", {"action": "start", "capture_budget": "extended"})
+	expect(code(blocked) == "bad_request", "background cannot request extended")
+	await watches()
+	var bad_cursor := await tool("query_graph", {"cursor": ""})
+	expect(code(bad_cursor) == "bad_request", "empty continuation")
+	var extra := await tool("list_archives", {"cursor": "abc.1", "query": "ignored"})
+	expect(code(extra) == "bad_request", "mixed continuation")
+	var freed := await tool("snapshot", {"action": "release", "snapshot_id": id})
+	expect(freed.has("data") and freed.data.released and not service.history.entries.has(id), "release")
+	var previous := service.history.entries.size()
+	hold = true
+	held_call("observe", {"action": "start"})
+	expect(waiting, "pending first observation")
+	service.cancel_request("alice", 31)
+	release_capture()
+	await process_frame
+	expect(code(last_reply) == "cancelled" and service.history.entries.size() == previous and service.watches.is_empty(), "cancelled start rollback")
+	service.close_owner("alice")
+	expect(service.history.entries.size() == 1, "other owner survives disconnect")
+	service.close_owner("bob")
+	expect(service.history.used == 0 and service.history.entries.is_empty(), "all charges reclaimed")
+	await pressure()
+	service.history.memory_limit = 100
+	var overflow := await tool("snapshot", {})
+	expect(code(overflow) == "capacity_exceeded", "snapshot history memory quota")
+
+
+func watches() -> void:
+	var start := await tool("observe", {"action": "start", "interval_seconds": 0.25, "max_samples": 3})
+	expect(start.has("data") and start.data.samples == 1 and last_budget == "normal", "first observation: " + str(start))
+	if not start.has("data"):
+		return
+	var id: String = start.data.watch_id
+	expect(code(await tool("observe", {"action": "read", "watch_id": id}, "bob")) == "watch_expired", "private observation")
+	while service.watches.has(id):
+		await process_frame
+	var report := await tool("observe", {"action": "read", "watch_id": id})
+	expect(report.has("data") and report.data.reason == "sample_limit" and report.data.samples == 3 and report.data.complete, "sample limit: " + str(report))
+	var diagnosis := await tool("diagnose", {"watch_id": id})
+	var stock := {}
+	var process_count := 0
+	for row in diagnosis.get("data", {}).get("records", []):
+		if row.kind == "stock_observation":
+			stock = row
+		if row.kind == "process_observation":
+			process_count = row.idle_samples
+	expect(stock.get("increased") == 2 and process_count == 3, "exact stock directions and process evidence: " + str(diagnosis))
+	var ongoing := await tool("observe", {"action": "start", "interval_seconds": 0.25})
+	id = ongoing.data.watch_id
+	hold = true
+	while not waiting:
+		await process_frame
+	var stopped := await tool("observe", {"action": "stop", "watch_id": id})
+	release_capture()
+	expect(stopped.data.reason == "requested" and stopped.data.samples == 1, "stop while capture is pending")
+	var read := await tool("observe", {"action": "read", "watch_id": id})
+	expect(read.data.samples == 1 and not read.data.complete and "requested" in read.data.limits_hit, "no late sample after stop")
+	freeze = true
+	var repeated := await tool("observe", {"action": "start", "interval_seconds": 0.25, "max_samples": 2})
+	id = repeated.data.watch_id
+	while service.watches.has(id):
+		await process_frame
+	read = await tool("observe", {"action": "read", "watch_id": id})
+	expect(read.data.missed == 1 and read.data.samples == 1 and "sample_gaps" in read.data.limits_hit, "duplicate ticks")
+	freeze = false
+	var changed := await tool("observe", {"action": "start", "interval_seconds": 0.25})
+	id = changed.data.watch_id
+	session = "replacement"
+	while service.watches.has(id):
+		await process_frame
+	read = await tool("observe", {"action": "read", "watch_id": id})
+	expect(read.data.reason == "stale_session", "desktop generation changed")
+	session = "game"
+	fail_capture = "not_listening"
+	var offline := await tool("observe", {"action": "start"})
+	expect(offline.data.status == "stopped" and offline.data.reason == "not_listening" and offline.data.missed == 1, "disconnect gap")
+	fail_capture = ""
+
+
+func files(legacy_id: String, invalid_csv: String, missing: String) -> void:
+	var imported := await tool("snapshot", {"action": "open", "archive_id": legacy_id})
+	expect(imported.has("data") and imported.data.tick == 9007199254740993 and imported.data.name == "Old save", "schema-1 offline import: " + str(imported))
+	if not imported.has("data"):
+		return
+	for id in invalid_csv.split(","):
+		var invalid := await tool("snapshot", {"action": "open", "archive_id": id})
+		expect(code(invalid) == "archive_invalid", "invalid import " + id + ": " + str(invalid))
+	expect(code(await tool("snapshot", {"action": "open", "archive_id": missing})) == "archive_not_found", "missing ID")
+	var listings := await tool("list_archives", {"query": "Page"})
+	expect(listings.has("data") and listings.data.next_cursor != null, "bounded mixed archive results")
+	if not listings.has("data") or listings.data.next_cursor == null:
+		return
+	var first: String = listings.data.next_cursor
+	expect(code(await tool("query_graph", {"cursor": first})) == "cursor_expired", "wrong cursor tool")
+	expect(code(await tool("list_archives", {"cursor": first}, "bob")) == "cursor_expired", "private cursor")
+	var page := await tool("list_archives", {"cursor": first})
+	expect(page == await tool("list_archives", {"cursor": first}), "repeatable continuation")
+	var count: int = listings.data.records.size()
+	while true:
+		expect(History.wire_size(page.data) <= History.PAGE_LIMIT, "response byte budget")
+		count += page.data.records.size()
+		if page.data.next_cursor == null:
+			break
+		page = await tool("list_archives", {"cursor": page.data.next_cursor})
+	expect(count == listings.data.matched and count == 72, "all matching archives returned")
+	var saved := await tool("snapshot", {"action": "save", "snapshot_id": imported.data.snapshot_id})
+	expect(saved.has("data"), "export imported archive")
+	if saved.has("data"):
+		print("EXPORTED ", saved.data.archive_id)
+
+
+func race(marker: String) -> void:
+	var retained := await tool("snapshot", {})
+	expect(retained.has("data"), "capture for concurrent save")
+	if not retained.has("data"):
+		return
+	service.archive.quota = 7000
+	var file := FileAccess.open(marker, FileAccess.WRITE)
+	file.store_string("ready")
+	file.close()
+	while not FileAccess.file_exists(primary.get_base_dir().path_join("go")):
+		await process_frame
+	var saved := await tool("snapshot", {"action": "save", "snapshot_id": retained.data.snapshot_id})
+	print("RACE ", "saved" if saved.has("data") else code(saved))

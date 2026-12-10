@@ -1,7 +1,7 @@
 import json
 import os
 import subprocess
-import sys
+import sysconfig
 import tempfile
 import unittest
 from importlib.metadata import version
@@ -214,7 +214,9 @@ class DiscoveryTests(unittest.TestCase):
 
 class CommandLineTests(unittest.TestCase):
     def test_version_and_settings_on_either_side_of_doctor(self):
-        cli = Path(sys.executable).with_name("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
+        cli = Path(sysconfig.get_path("scripts")) / (
+            "upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp"
+        )
         with tempfile.TemporaryDirectory() as work:
             settings = Path(work) / "настройки.json"
             save(settings, False)
