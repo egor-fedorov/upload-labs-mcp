@@ -20,7 +20,7 @@ A capture gives the assistant a stable view of a selected subsystem while the pl
 
 ### Reading the Workshop tool card
 
-The card uses `tool / arguments` as a visual key. A trailing `?` marks an optional argument for the operation shown. For example, `get_graph / categories?, include_ports?` can read the whole desktop with `{}`. To select hacking nodes and include their ports, an MCP client sends these `tools/call` parameters:
+Each bullet names a tool. The line below shows selected arguments, with a trailing `?` for optional ones. For example, `get_graph` accepts `{}` to read the whole desktop. To select hacking nodes and include their ports, an MCP client sends these `tools/call` parameters:
 
 ```json
 {"name":"get_graph","arguments":{"categories":["hacking"],"include_ports":true}}

@@ -14,7 +14,7 @@ The `Before rebuild` baseline covers 12 selected hacking nodes, 41 observed port
 
 [![Factory Analyzer’s 11 read-only tools for inspecting a desktop, tracing resources and tracking changes. The live server runs inside Godot and accepts local HTTP connections.](workshop/tools.png)](workshop/tools.png)
 
-The third gallery image shows all 11 tools in 0.2.0. Each name is followed by a slash and selected arguments. A question mark marks an optional input, and `{}` means the tool takes no arguments. The example requests hacking nodes with their ports. [Tool reference and worked examples](../analysis.md#mcp-tool-index)
+The third gallery image lists all 11 tools in 0.2.0. Each bullet names a tool, with selected arguments on the line below. A trailing `?` marks an optional input, and `{}` means the tool takes no arguments. The example requests hacking nodes with their ports. [Tool reference and worked examples](../analysis.md#mcp-tool-index)
 
 The [gallery layout](workshop/gallery.html) has three slides. To reproduce their PNGs, open `#before`, `#after` or `#tools` in Chromium with Fira Sans and DejaVu Sans Mono installed. Capture the viewport at 1440 × 810, device scale factor 1 and 100% zoom.
 
