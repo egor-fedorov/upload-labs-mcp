@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-### 0.2.0 candidate
+## 0.2.0 — 2026-12-10
 
 - Connect a Streamable HTTP client directly to the running game. Preferences copy a local MCP URL and prepare a native stdio client from the same mod ZIP.
 - Use the bundled Windows or Linux x86-64 client for offline snapshots, skills, prompts and connection diagnostics. The 0.2.0 player installation is self-contained.

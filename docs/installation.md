@@ -2,9 +2,9 @@
 
 ## Install the mod
 
-The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam subscriptions update when the maintainer publishes the candidate. The published 0.1.0 download uses the earlier Python companion. [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
+The 0.2.0 Workshop ZIP contains the game server and optional local clients for x86-64 Windows and Linux. Players can use either connection with the contents of the ZIP. Steam delivers updates to subscribers. For a manual installation, download the ZIP from the [0.2.0 release](https://github.com/egor-fedorov/upload-labs-mcp/releases/tag/v0.2.0). [Current Workshop item](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [0.1.0 companion and instructions](https://pypi.org/project/upload-labs-mcp/0.1.0/)
 
-1. Subscribe in Workshop, or put the intact candidate ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
+1. Subscribe in Workshop, or put the intact release ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation, including additional libraries. Keep one copy of the mod active.
 2. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**. The initial port is `37689`. Enter a port from 1 to 65535 and use **Apply** or **Enter** to save a change.
 3. Choose the connection that your MCP client supports. Both run on the computer with the game. A direct connection opens a local URL while the game runs. The optional stdio client starts on demand and can read saved archives after the game exits.
 
@@ -79,13 +79,13 @@ For manual commands the helper chooses `--settings FILE`, then `UPLOAD_LABS_MCP_
 
 | Configuration | Coverage |
 | --- | --- |
-| CachyOS, system Steam, Windows game under Proton | Reference game configuration. The generated client uses host Linux paths in the selected Proton prefix. See the candidate record for actual game and release ZIP checks. |
+| CachyOS, system Steam, Windows game under Proton | Reference game configuration. The generated client uses host Linux paths in the selected Proton prefix. See the verification record for actual game and release ZIP checks. |
 | Windows x86-64 | Windows portable runtime and a real inherited-pipe test in the packaged CI matrix. A Windows Steam gameplay session requires separate verification. |
 | Native Linux x86-64 | Packaged client exercised on a Linux host. The game’s native Steam depot has a separate gameplay verification gate. |
 | Steam Flatpak, Snap, external libraries, non-default prefixes | The generated config targets the active profile. Host client access to the profile and execution on its mount are required. Live Flatpak and Snap installations remain experimental. |
 | Other host architectures | Use direct HTTP if the game and adapter run there. The bundled local clients target x86-64. |
 
-The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Candidate verification record](rc-0.2.0.md)
+The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Release verification record](rc-0.2.0.md)
 
 ## Diagnose a failed connection
 

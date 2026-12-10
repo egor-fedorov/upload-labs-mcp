@@ -1,4 +1,4 @@
-# Factory Analyzer 0.2.0 candidate
+# Factory Analyzer 0.2.0 release verification
 
 The release unit is one Workshop ZIP for Upload Labs 3.0.16. It contains the game adapter, shared MCP and analysis code, Linux and Windows x86-64 Godot exports, a bootstrap pack, a shared program pack and license notices. Python 0.1.0 remains the reference for tests and existing installations.
 
@@ -32,7 +32,7 @@ Checks on 2026-12-10 used the candidate ZIP above, Godot 4.7.2 and Upload Labs 3
 | Copied Steam/Proton profile | Godot Mod Loader loaded the candidate as the only copy of the mod. Direct MCP returned 12 hacking nodes, one external neighbor, 41 ports and 18 wires. The comparison identified the exact disconnected wire. The actual Preferences button prepared the Linux helper in the Proton profile, and its doctor returned `ready`. After the game exited, the helper reported `offline` and reproduced all seven archived resource rows over stdio. |
 | Capture budget | All three warmed batches passed the minimum of 19 successful calls out of 20. Each batch returned 20/20 detailed snapshots within 4 ms. Collection p95 was 3.134, 2.916 and 3.101 ms. [Benchmarks and reproduction](performance.md) |
 | Native Windows Steam | Open. The Windows runner tests the packaged client and a synthetic desktop. A Windows Steam gameplay session requires a tester with the game installed. |
-| Publication | Awaiting maintainer audit and approval. The candidate ZIP is locally staged for the existing item. |
+| Release approval | The maintainer approved publication on 2026-12-10. The checksum above identifies the approved ZIP. |
 
 ## Windows Steam acceptance
 
