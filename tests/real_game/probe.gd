@@ -84,6 +84,21 @@ func _process(_delta: float) -> void:
 							reply["stock"] = input.count
 							reply["node_id"] = str(w.get_instance_id())
 							reply["port_id"] = str(input.id)
+	elif req.action == "prepare_client":
+		var panel := get_tree().root.find_child("MCPServerSettings", true, false)
+		if panel != null:
+			var prepare: Button = panel.get_node("ClientRow/Prepare")
+			if not prepare.disabled:
+				prepare.pressed.emit()
+				while panel.installing != null:
+					await get_tree().process_frame
+			reply.ok = not panel.get_node("ClientRow/Config").disabled
+			reply.feedback = panel.get_node("Feedback").text
+			if reply.ok:
+				reply.config = panel.client.configuration()
+	elif req.action == "quit":
+		reply.ok = true
+		get_tree().quit.call_deferred()
 	elif req.action == "settings_path":
 		var path := ProjectSettings.globalize_path("user://upload-labs-mcp.json").replace("\\", "/")
 		var compat := OS.get_environment("STEAM_COMPAT_DATA_PATH").replace("\\", "/")

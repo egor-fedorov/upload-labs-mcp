@@ -1,8 +1,36 @@
 # Capture and analysis performance
 
-## Reproduce the measurements
+## Native MCP in 0.2.0
 
-Run on a machine with headless Godot 4.7.2 on `PATH`. From the checkout, build the release pair and install its wheel in a fresh environment. The example uses a temporary Linux environment and the same SDK version as the reference run.
+On 2026-12-10, the packaged mod ran in Upload Labs 3.0.16 under Proton on CachyOS. A copied desktop supplied 12 hacking nodes, one external neighbor, 41 ports and 18 connections. Three warm-up calls preceded three batches of 20 detailed snapshots. All 60 succeeded with the normal 4 ms capture budget. Each successful call includes the synchronous timer and tick listener checks in its collection time. HTTP latency also includes waiting for a tick and delivering the handle. [Tested ZIP and platform checks](rc-0.2.0.md)
+
+| Batch | Accepted | Collection p50 / p95 (ms) | SDK over HTTP p50 / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 20/20 | 2.741 / 2.890 | 72.493 / 76.276 |
+| 2 | 20/20 | 2.748 / 3.002 | 72.621 / 76.308 |
+| 3 | 20/20 | 2.753 / 2.928 | 72.514 / 76.091 |
+
+The synthetic benchmark used the same ZIP in headless Godot 4.7.2. Each row measures one full, detailed capture with the explicit extended budget. The last column is the median of five summaries using the same snapshot handle. The 1,000-node topology queries explicitly reported the 500-node traversal limit.
+
+| Graph | Nodes | Ports | Wires | Collection (ms) | Capture over HTTP (ms) | Retained summary over HTTP (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chain | 50 | 100 | 49 | 2.23 | 137.26 | 41.41 |
+| Chain | 1,000 | 2,000 | 999 | 43.38 | 417.96 | 41.39 |
+| Ring | 50 | 200 | 100 | 3.71 | 110.77 | 41.41 |
+| Ring | 1,000 | 4,000 | 2,000 | 74.44 | 862.81 | 41.41 |
+| Hub | 50 | 51 | 49 | 1.40 | 86.71 | 41.38 |
+| Hub | 1,000 | 1,001 | 999 | 23.84 | 259.14 | 41.35 |
+
+To reproduce on a development machine, build the candidate using the pinned export templates. The second command needs the installed Steam game, Proton and a save containing the hacking category. It creates a disposable profile for the test. [Build instructions](installation.md#build-a-candidate)
+
+```sh
+uv run --locked python tests/benchmark_native.py --zip dist/rc-0.2.0/EgorFedorov-UploadLabsMCP.zip
+uv run --locked python scripts/real_game_smoke.py --zip dist/rc-0.2.0/EgorFedorov-UploadLabsMCP.zip --native-http --probe --measure-hacking
+```
+
+## Historical Python companion measurements (0.1.0)
+
+Run on a machine with headless Godot 4.7.2 on `PATH`. From a checkout of the v0.1.0 tag, build the release pair and install its wheel in a fresh environment. The example uses a temporary Linux environment and the same SDK version as the reference run.
 
 ```bash
 python scripts/build_rc.py --out dist/rc-0.1.0

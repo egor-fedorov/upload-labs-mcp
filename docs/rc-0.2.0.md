@@ -1,6 +1,12 @@
 # Factory Analyzer 0.2.0 candidate
 
-The release unit is one Workshop ZIP for Upload Labs 3.0.16. It contains the game adapter, shared MCP and analysis code, Linux and Windows x86-64 Godot exports, their common pack and licenses. Python 0.1.0 remains the reference for tests and existing installations. No 0.2.0 wheel is required.
+The release unit is one Workshop ZIP for Upload Labs 3.0.16. It contains the game adapter, shared MCP and analysis code, Linux and Windows x86-64 Godot exports, a bootstrap pack, a shared program pack and license notices. Python 0.1.0 remains the reference for tests and existing installations.
+
+## Release artifacts
+
+```text
+f01a6c22d6f38d3c64c6c9cb4bd7eabc23a63bdb2605d51664c3bc19b2db7333  EgorFedorov-UploadLabsMCP.zip
+```
 
 ## Architecture and compatibility
 
@@ -16,12 +22,21 @@ The bundled catalog comes from the locked reference implementation. Run `uv run 
 
 ## Acceptance record
 
-| Gate | Required evidence |
-| --- | --- |
-| Pure logic | Compare all graph query modes, structural and numeric changes, findings, Unicode text and exact integer observations with the reference implementation. |
-| Protocol and fixture | Exercise SDK discovery and legacy initialization, all eleven tools, byte-exact skill resources, named baselines, watches, session isolation and disable/rebind. |
-| Artifact | Build twice from hash-verified stock templates and compare bytes. Verify unpack/install, checksums, clean stdout, doctor and offline replay on Windows and Linux. |
-| In-game performance | Use the packaged mod and Godot Mod Loader on a copied Steam profile. In three warmed series, at least 19 of 20 hacking captures per series must fit the normal 4 ms cap. Exercise the 50 and 1,000 node topologies separately. |
-| Native Windows Steam | Check the Workshop installation, settings panel, direct HTTP, native helper and uninstall in an actual Windows Steam installation. A Windows CI fixture covers the packaged client separately. |
-| Publication | Review candidate results and outstanding platform checks before tagging or externally publishing the update. |
+Checks on 2026-12-10 used the candidate ZIP above, Godot 4.7.2 and Upload Labs 3.0.16. [Linux and Windows CI for the packaged source](https://github.com/egor-fedorov/upload-labs-mcp/actions/runs/48517880616)
 
+| Gate | Result |
+| --- | --- |
+| Analysis parity | The native analyzer matches the Python reference on 168 cases across 36 input documents, including bounded traversals, comparisons, diagnostics, Unicode and exact integers. |
+| Protocol and fixture | The local Linux suite passed all 95 tests. CI passed on Linux with Python 3.11, 3.14 and 3.15 and on Windows with Python 3.14. The SDK exercises both transports, eleven tools, byte-exact skill resources, named baselines, watches, session isolation and disable/rebind. A deferred tick writer must reject both normal and extended captures. |
+| Artifact | Two clean local builds yielded the same 66,675,435-byte ZIP. The artifact downloaded from GitHub Actions matched byte for byte. Test fixtures install the helper, keep its pipes open across requests, exercise update and rollback using the original registration, replay archived state and verify shutdown at EOF. |
+| Copied Steam/Proton profile | Godot Mod Loader loaded the candidate as the only copy of the mod. Direct MCP returned 12 hacking nodes, one external neighbor, 41 ports and 18 wires. The comparison identified the exact disconnected wire. The actual Preferences button prepared the Linux helper in the Proton profile, and its doctor returned `ready`. After the game exited, the helper reported `offline` and reproduced all seven archived resource rows over stdio. |
+| Capture budget | All three warmed batches passed the minimum of 19 successful calls out of 20. Each batch returned 20/20 detailed snapshots within 4 ms. Collection p95 was 2.890, 3.002 and 2.928 ms. [Benchmarks and reproduction](performance.md) |
+| Native Windows Steam | Open. The Windows runner tests the packaged client and a synthetic desktop. A Windows Steam gameplay session requires a tester with the game installed. |
+| Publication | Awaiting maintainer audit and approval. The candidate ZIP is locally staged for the existing item. |
+
+## Windows Steam acceptance
+
+1. On a Windows x86-64 Steam installation of Upload Labs 3.0.16, activate a single copy of the candidate ZIP. Record its checksum and the game's Mod Loader success entry. Open a disposable copy of a desktop.
+2. Enable the server in Preferences, copy its MCP URL into a client, and verify that `get_status` returns `ready`. Capture a populated category and save a named baseline.
+3. Choose **Prepare local client** and register the copied stdio configuration. Run the copied doctor command. Check that the selected profile, port and versions match the game.
+4. Close the game. Restart the stdio client and open the saved baseline. Confirm the same node and connection counts. Disable or remove the test copy and verify that the game still loads the desktop.

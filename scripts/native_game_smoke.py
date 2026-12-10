@@ -3,10 +3,12 @@
 import asyncio
 import json
 import statistics
+import subprocess
 import time
 from functools import partial
 
 from mcp import Client
+from mcp.client.stdio import StdioServerParameters, stdio_client
 from real_game_smoke import check_resource_map, read_records, read_tool
 
 
@@ -127,4 +129,41 @@ async def rehearse(proc, log, settings, opts, action):
             == resources
         )
         results["replayed_resource_rows"] = len(resources)
-        return results
+    if opts.probe:
+        cfg = (await action("prepare_client"))["config"]
+        installed = settings.parent / "upload-labs-mcp/clients/linux-x86_64-v1"
+        archives_path = settings.parent / "upload-labs-mcp/archives-v2"
+        assert cfg == {
+            "command": "/bin/sh",
+            "args": [
+                str(installed / "launch.sh"),
+                str(installed / "analyzer"),
+                "--settings",
+                str(settings),
+                "--archives",
+                str(archives_path),
+            ],
+        }
+        check = await asyncio.to_thread(
+            subprocess.run,
+            [cfg["command"], *cfg["args"], "doctor", "--json"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=True,
+        )
+        doctor = json.loads(check.stdout)
+        assert doctor["code"] == "ready" and doctor["port"] == port
+        results["prepared_client_doctor"] = doctor["code"]
+        await action("quit")
+        await asyncio.to_thread(proc.wait, 20)
+        params = StdioServerParameters(**cfg)
+        async with Client(stdio_client(params)) as offline:
+            assert (await read_tool(offline, "get_status"))["status"] == "offline"
+            saved = await read_tool(offline, "snapshot", action="open", archive_id=entry["archive_id"])
+            rows = await read_records(
+                offline, "query_graph", {"mode": "resources", "snapshot_id": saved["snapshot_id"]}
+            )
+            assert rows == resources
+            results["offline_stdio_resource_rows"] = len(rows)
+    return results
