@@ -118,6 +118,9 @@ jobs:
       contents: write
     concurrency: release-${{ github.ref }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: upload-labs-mcp
@@ -128,12 +131,23 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
+          title="Upload Labs MCP ${TAG#v}"
+          notes="$RUNNER_TEMP/release-notes.md"
+          awk -v version="${TAG#v}" '
+            /^## / { if (selected) exit; selected = ($2 == version); next }
+            selected { print }
+          ' CHANGELOG.md > "$notes"
+          if ! grep -qE '^- [^[:space:]]' "$notes"; then
+            echo "::error file=CHANGELOG.md::Missing release entries for $TAG"
+            exit 1
+          fi
           if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
             if [[ "$draft" != true ]]; then
               echo "Release $TAG is already published."
               exit 1
             fi
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --title "$title" --notes-file "$notes"
           else
-            gh release create "$TAG" dist/* --verify-tag --draft --title "$TAG" --generate-notes
+            gh release create "$TAG" dist/* --verify-tag --draft --title "$title" --notes-file "$notes"
           fi

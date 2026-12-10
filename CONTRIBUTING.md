@@ -26,6 +26,8 @@ Exercise the workflow against a small desktop or archived snapshot. Include the 
 
 ## Submit a change
 
-Open a pull request against `main` with an English Conventional Commit subject, such as `feat(analysis): summarize resource connections`. Describe the player-visible outcome and report which checks you ran. Add player-visible changes to `Unreleased` in the changelog. Maintainers group changes into releases and verify the Workshop ZIP before tagging.
+Open a pull request against `main` with an English Conventional Commit subject, such as `feat(analysis): summarize resource connections`. Describe the player-visible outcome and report which checks you ran.
+
+Record each change a player or MCP client can observe under `Unreleased` in [CHANGELOG.md](CHANGELOG.md). Use one bullet per change and group related entries under headings such as `Added`, `Changed`, `Fixed`, `Removed` or `Compatibility`. For a fix, name the affected behavior and the condition that triggered it. For an API or compatibility change, specify the affected clients, data or versions. Put setup commands and migration steps in the [installation guide](docs/installation.md).
 
 Issue forms set `bug` or `enhancement` and `needs triage`. During review, use `skills` for agent workflows, `compatibility` for version or runtime problems, and `documentation` for guide changes. Reserve `good first issue` for tasks with a clear starting point and a verifiable result.
