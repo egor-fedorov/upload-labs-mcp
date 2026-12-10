@@ -5,7 +5,7 @@ The release unit is one Workshop ZIP for Upload Labs 3.0.16. It contains the gam
 ## Release artifacts
 
 ```text
-f01a6c22d6f38d3c64c6c9cb4bd7eabc23a63bdb2605d51664c3bc19b2db7333  EgorFedorov-UploadLabsMCP.zip
+2d211a8eb8053e2a37300c44beff0c90ea9c94441f296a3963d29f8f773178be  EgorFedorov-UploadLabsMCP.zip
 ```
 
 ## Architecture and compatibility
@@ -22,15 +22,15 @@ The bundled catalog comes from the locked reference implementation. Run `uv run 
 
 ## Acceptance record
 
-Checks on 2026-12-10 used the candidate ZIP above, Godot 4.7.2 and Upload Labs 3.0.16. [Linux and Windows CI for the packaged source](https://github.com/egor-fedorov/upload-labs-mcp/actions/runs/48517880616)
+Checks on 2026-12-10 used the candidate ZIP above, Godot 4.7.2 and Upload Labs 3.0.16. [Packaged source](https://github.com/egor-fedorov/upload-labs-mcp/commit/1a899eb) · [Linux and Windows CI](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
 | Gate | Result |
 | --- | --- |
 | Analysis parity | The native analyzer matches the Python reference on 168 cases across 36 input documents, including bounded traversals, comparisons, diagnostics, Unicode and exact integers. |
-| Protocol and fixture | The local Linux suite passed all 95 tests. CI passed on Linux with Python 3.11, 3.14 and 3.15 and on Windows with Python 3.14. The SDK exercises both transports, eleven tools, byte-exact skill resources, named baselines, watches, session isolation and disable/rebind. A deferred tick writer must reject both normal and extended captures. |
-| Artifact | Two clean local builds yielded the same 66,675,435-byte ZIP. The artifact downloaded from GitHub Actions matched byte for byte. Test fixtures install the helper, keep its pipes open across requests, exercise update and rollback using the original registration, replay archived state and verify shutdown at EOF. |
+| Protocol and fixture | The local Linux suite passed all 97 tests. The CI matrix covers Linux with Python 3.11, 3.14 and 3.15 and Windows with Python 3.14. The SDK exercises both transports, eleven tools, byte-exact skill resources, named baselines, watches, session isolation and disable/rebind. A cancelled HTTP waiter leaves the other HTTP and TCP waiters on the same captured tick. A deferred tick writer must reject both normal and extended captures. |
+| Artifact | Two clean local builds yielded the same 66,676,375-byte ZIP. GitHub Actions attaches the ZIP and its checksum to the build run for independent comparison. Test fixtures install the helper, keep its pipes open across requests, exercise update and rollback using the original registration, replay archived state and verify shutdown at EOF. |
 | Copied Steam/Proton profile | Godot Mod Loader loaded the candidate as the only copy of the mod. Direct MCP returned 12 hacking nodes, one external neighbor, 41 ports and 18 wires. The comparison identified the exact disconnected wire. The actual Preferences button prepared the Linux helper in the Proton profile, and its doctor returned `ready`. After the game exited, the helper reported `offline` and reproduced all seven archived resource rows over stdio. |
-| Capture budget | All three warmed batches passed the minimum of 19 successful calls out of 20. Each batch returned 20/20 detailed snapshots within 4 ms. Collection p95 was 2.890, 3.002 and 2.928 ms. [Benchmarks and reproduction](performance.md) |
+| Capture budget | All three warmed batches passed the minimum of 19 successful calls out of 20. Each batch returned 20/20 detailed snapshots within 4 ms. Collection p95 was 3.134, 2.916 and 3.101 ms. [Benchmarks and reproduction](performance.md) |
 | Native Windows Steam | Open. The Windows runner tests the packaged client and a synthetic desktop. A Windows Steam gameplay session requires a tester with the game installed. |
 | Publication | Awaiting maintainer audit and approval. The candidate ZIP is locally staged for the existing item. |
 
