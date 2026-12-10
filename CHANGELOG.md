@@ -7,6 +7,7 @@
 - Connect a Streamable HTTP client directly to the running game. Preferences copy a local MCP URL and prepare a native stdio client from the same mod ZIP.
 - Use the bundled Windows or Linux x86-64 client for offline snapshots, skills, prompts and connection diagnostics. The 0.2.0 player installation is self-contained.
 - Use the same eleven MCP tools and schema-1 archive format on both transports. The legacy loopback bridge remains available to 0.1.0 clients.
+- Preferences show the active port after an invalid edit, a bind failure or a settings write error.
 - Isolate retained history by client endpoint, read saved schema-1 baselines, and compare or diagnose frozen observations outside the game tick.
 
 ## 0.1.0 — 2026-12-08

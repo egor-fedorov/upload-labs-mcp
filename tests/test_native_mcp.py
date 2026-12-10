@@ -14,6 +14,8 @@ from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
 from test_integration import ROAMING, free_port, prepare_game, run_game, stage
 
+from upload_labs_mcp.transport import request_at
+
 NATIVE = "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/stdio.gd"
 NAMES = {
     "get_status",
@@ -43,6 +45,41 @@ def post(port, body, **headers):
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeMCP(unittest.IsolatedAsyncioTestCase):
+    async def test_shared_tick_survives_cancellation_from_another_waiter(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        self.enterContext(run_game(project, port))
+        await stage(project, "on")
+        await stage(project, "empty")
+        await stage(project, "tick_pair")
+        await stage(project, "hold_captures")
+
+        async def send(method, params, request_id=None):
+            message = {"jsonrpc": "2.0", "method": method, "params": params}
+            if request_id is not None:
+                message["id"] = request_id
+            return await asyncio.to_thread(post, port, json.dumps(message))
+
+        arguments = {"name": "snapshot", "arguments": {}}
+        async with asyncio.TaskGroup() as group:
+            raw = group.create_task(request_at(port, "capture_snapshot"))
+            kept = group.create_task(send("tools/call", arguments, 1))
+            cancelled = group.create_task(send("tools/call", arguments, 2))
+            await stage(project, "await_three_requests")
+            self.assertEqual(await send("notifications/cancelled", {"requestId": 2}), (202, None))
+            self.assertEqual(
+                (await cancelled)[1]["result"]["structuredContent"]["error"]["code"], "cancelled"
+            )
+            await stage(project, "resume_captures")
+        status, reply = kept.result()
+        self.assertEqual(status, 200)
+        reference = reply["result"]["structuredContent"]["data"]
+        doc = raw.result()
+        for field in ("desktop_id", "session_id", "tick", "capture_us"):
+            self.assertEqual(reference[field], doc[field])
+        self.assertEqual(reference["node_count"], len(doc["nodes"]))
+
     async def test_native_transports_and_persistent_archive(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)

@@ -102,7 +102,10 @@ func _process(_delta: float) -> void:
 	elif req.action == "settings_path":
 		var path := ProjectSettings.globalize_path("user://upload-labs-mcp.json").replace("\\", "/")
 		var compat := OS.get_environment("STEAM_COMPAT_DATA_PATH").replace("\\", "/")
-		var panel_script = preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.gd")
+		var panel_path := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/ui/settings_panel.gd"
+		if not ResourceLoader.exists(panel_path):
+			panel_path = "res://mods-unpacked/EgorFedorov-UploadLabsMCP/settings_panel.gd" # 0.1.0 ZIP
+		var panel_script = load(panel_path)
 		reply["game_path"] = path
 		reply["companion_path"] = panel_script.settings_path(path, compat)
 		reply.ok = true

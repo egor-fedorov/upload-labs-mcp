@@ -144,11 +144,7 @@ func _capture(raw: Variant, budget: String, request: Request) -> Dictionary:
 		return _cancelled()
 	var params: Dictionary = normalized.result
 	params.budget = budget
-	var reply: Variant
-	if live.get_argument_count() >= 3:
-		reply = await live.call("capture_snapshot", params, request)
-	else:
-		reply = await live.call("capture_snapshot", params)
+	var reply: Variant = await live.call("capture_snapshot", params, request)
 	if request.is_cancelled() or closed:
 		return _cancelled()
 	if not reply is Dictionary:

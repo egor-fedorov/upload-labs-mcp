@@ -20,8 +20,8 @@ func instrument_bridge() -> void:
 
 func _start_active() -> void:
 	if profiling and bridge.encodings.size() < 2:
-		for client in bridge.clients:
-			if not client.scope.is_empty():
+		for ticket in bridge.captures.pending:
+			if ticket.frozen.is_empty() and not ticket.is_cancelled():
 				active_start = Time.get_ticks_usec()
 				break
 
