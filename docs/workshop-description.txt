@@ -1,20 +1,28 @@
 [b]“I rewired my hacking setup. Which connection did I lose?”[/b]
 
-Factory Analyzer lets your AI assistant inspect the Upload Labs factory you’re playing. On our test save, we captured a hacking group with 18 connections, disconnected one wire, and asked what changed. The assistant identified both ends of the missing connection — [b]Build Infection / Damage → Spread Infection / DamageIn[/b]. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/change.json]Read the recorded wire change (JSON)[/url] or [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/compare-rebuild.gif]watch the animated comparison[/url].
+Factory Analyzer lets you ask your AI assistant about the factory you have open in Upload Labs. On our test save, the hacking group had 12 nodes, 41 ports and 18 connections. After we removed one wire, the assistant found both ends: [b]Build Infection / Damage → Spread Infection / DamageIn[/b]. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/media/compare-rebuild.gif]Watch the before-and-after comparison[/url].
 
-[h1]Try these questions on your own save[/h1]
+[h1]Try it on your factory[/h1]
 [list]
-[*][b]“Where does this resource go?”[/b] Trace a wire from its supplier to the nodes that consume it. Focus on one node, a category such as hacking, or a group you drew on the desktop.
-[*][b]“Was this machine idle the whole time?”[/b] Watch it over several ticks and see which samples showed it paused or idle. For supported recipes, compare the input on hand with the amount needed to run.
-[*][b]“What changed since my last rebuild?”[/b] Save a named snapshot before editing. Compare the wiring and port readings afterward, even if you’ve restarted your assistant in between.
-[*][b]“Which CPU upgrade fits my budget?”[/b] For supported processors, inspect the next upgrade’s cost and how much it adds to the base clock.
+[*]“Where does Infection Damage go?” Follow a resource from its supplier to its consumers, including connections that cross a group boundary.
+[*]“Why is this machine idle?” Inspect its pause state and input stock. For supported recipes, see how much of a required input is missing.
+[*]“Was it idle the whole time?” Observe a node over several ticks and see which samples support the answer.
+[*]“What changed after my rebuild?” Save a baseline, edit your factory, then compare the wiring and port readings.
 [/list]
 
-You can ask follow-up questions about the same snapshot while the simulation keeps running. The mod is read-only. You make every change in the game.
+[h1]Connect your assistant[/h1]
+Subscribe, restart Upload Labs and open a desktop. Go to [b]Settings → Preferences → MCP Server[/b], enable it and choose [b]Copy MCP URL[/b]. Add the URL to a local MCP client such as VS Code or Codex. Ask: “How many hacking nodes are on my desktop?”
 
-[h1]Get connected[/h1]
-Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b] and choose [b]Copy MCP URL[/b]. Add the URL in an MCP client on this computer and ask your first question. For a stdio client or to analyze saved snapshots with the game closed, choose [b]Prepare local client[/b] and copy the generated configuration. Both modes ship in the 0.2.0 Workshop download. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/installation.md]Connection instructions[/url].
+For a stdio client or to inspect saved snapshots after closing the game, choose [b]Prepare local client[/b] and copy its configuration. Both connection modes are included in the 0.2.0 download. No Python installation is needed. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/installation.md]Setup and troubleshooting[/url].
 
-Factory Analyzer is the official Workshop item for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. The server starts disabled and listens only on your computer.
+[h1]Tools your assistant can use[/h1]
+[list]
+[*][b]snapshot[/b] captures a group at one simulation tick. [b]compare_snapshots[/b] shows what changed between two captures.
+[*][b]query_graph[/b] finds nodes, traces suppliers and consumers, and identifies wires crossing a group boundary.
+[*][b]observe[/b] collects a limited series of samples. [b]diagnose[/b] explains supported findings and shows the readings behind them.
+[/list]
+[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.2.0/docs/analysis.md#mcp-tool-index]All 11 tools and worked examples[/url]
 
-Tried it? Tell us what you asked and what you still had to check by hand. [url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3852842754]Workshop discussions[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a bug or suggest a feature[/url]
+Factory Analyzer is the official read-only Workshop mod for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. The server starts disabled and listens only on your computer. You make the changes in the game.
+
+[url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3852842754]Share a question or feedback[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a bug or suggest a feature[/url]
