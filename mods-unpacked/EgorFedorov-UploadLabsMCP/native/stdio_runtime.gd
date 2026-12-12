@@ -18,6 +18,7 @@ var eof := false
 var eof_deadline := 0
 var stopping := false
 var active := 0
+var deliveries := {}
 var is_doctor := false
 var json_report := false
 var initialized := false
@@ -64,6 +65,7 @@ func start(loop: SceneTree) -> void:
 	var service := Analytics.new()
 	service.configure(bridge.read, archives, Local.legacy_dirs())
 	rpc.configure(service, bridge.read)
+	rpc.cancellation.connect(_cancel_delivery)
 	initialized = true
 	if is_doctor:
 		_doctor.call_deferred()
@@ -138,12 +140,33 @@ func _answer(bytes: PackedByteArray) -> void:
 	elif active > 8 and parsed.result is Dictionary and parsed.result.has("id"):
 		payload = RPC.failure(parsed.result.get("id"), -32000, "Too many concurrent requests.")
 	else:
-		payload = await rpc.handle(parsed.result, OWNER, _progress)
+		var msg = parsed.result
+		var id = msg.get("id") if msg is Dictionary else null
+		if id is int or id is String:
+			if deliveries.has(id):
+				payload = RPC.failure(id, -32600, "Request ID already in progress.")
+			else:
+				var delivery := {"cancelled": false}
+				deliveries[id] = delivery
+				payload = await rpc.handle(msg, OWNER, _progress.bind(delivery), delivery)
+				deliveries.erase(id)
+				if delivery.cancelled:
+					rpc.service.discard_delivery(delivery)
+					payload = {}
+		else:
+			payload = await rpc.handle(msg, OWNER)
 	if not payload.is_empty():
 		print(JSON.stringify(payload, "", false, true))
 	active -= 1
 
-func _progress(token: Variant, n: int, message: String) -> void:
+func _cancel_delivery(owner: String, id: Variant) -> void:
+	if owner == OWNER and deliveries.has(id):
+		deliveries[id].cancelled = true
+
+
+func _progress(token: Variant, n: int, message: String, delivery: Dictionary) -> void:
+	if delivery.cancelled:
+		return
 	print(JSON.stringify({"jsonrpc": "2.0", "method": "notifications/progress", "params": {
 		"progressToken": token, "progress": n, "total": 1, "message": message}}))
 

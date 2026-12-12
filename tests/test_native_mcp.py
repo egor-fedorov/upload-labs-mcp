@@ -45,6 +45,58 @@ def post(port, body, **headers):
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeMCP(unittest.IsolatedAsyncioTestCase):
+    async def test_http_negotiation_and_framing(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        self.enterContext(run_game(project, port))
+        await stage(project, "on")
+        await stage(project, "empty")
+        body = b'{"jsonrpc":"2.0","id":9,"method":"ping"}'
+
+        def frame(*headers):
+            connection = HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                connection.putrequest("POST", "/mcp")
+                connection.putheader("Content-Type", "application/json")
+                connection.putheader("Accept", "text/event-stream")
+                connection.putheader("Accept", "application/json")
+                for name, value in headers:
+                    connection.putheader(name, value)
+                connection.endheaders(body)
+                return connection.getresponse().status
+            finally:
+                connection.close()
+
+        length = ("Content-Length", str(len(body)))
+        chunked = ("Transfer-Encoding", "chunked")
+        for expected, headers in (
+            (200, [length]),
+            (411, []),
+            (411, [chunked]),
+            (400, [length, chunked]),
+            (400, [length, length]),
+            (413, [("Content-Length", "65537")]),
+        ):
+            self.assertEqual(await asyncio.to_thread(frame, *headers), expected)
+        uri = "upload-labs://catalog/absent"
+        for version in ["2025-11-25", "2026-07-28"]:
+            modern = version == "2026-07-28"
+            params = {"uri": uri}
+            headers = {"MCP-Protocol-Version": version}
+            if modern:
+                params["_meta"] = {
+                    "io.modelcontextprotocol/protocolVersion": version,
+                    "io.modelcontextprotocol/clientInfo": {"name": "client", "version": "1"},
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                }
+                headers.update({"Mcp-Method": "resources/read", "Mcp-Name": uri})
+            request = json.dumps({"jsonrpc": "2.0", "id": 12, "method": "resources/read", "params": params})
+            code, reply = await asyncio.to_thread(post, port, request, **headers)
+            self.assertEqual(code, 400 if modern else 200)
+            self.assertEqual(reply["error"]["code"], -32602 if modern else -32002)
+            self.assertEqual(reply["error"]["data"]["code"], "resource_not_found")
+
     async def test_shared_tick_survives_cancellation_from_another_waiter(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)

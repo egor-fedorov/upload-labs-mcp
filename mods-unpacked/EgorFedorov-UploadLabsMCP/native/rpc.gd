@@ -7,9 +7,11 @@ const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/sc
 const Jobs := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/jobs.gd")
 const CATALOG := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.json"
 const MODERN := "2026-07-28"
-const VERSIONS := [MODERN, "2025-11-25", "2025-06-18", "2025-03-26"]
+const VERSIONS := [MODERN, "2025-11-25", "2025-06-18"]
 const CAPS := {"tools": {}, "resources": {}, "prompts": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}
 const VERSION := "0.2.0"
+const INFO := {"name": "Upload Labs", "version": VERSION}
+signal cancellation(owner: String, request_id: Variant)
 const LEGACY := ["get_status", "get_graph", "get_node", "get_graph_page", "list_groups"]
 const SKILL_FOR_PROMPT := {"compare_rebuild": "upload-labs-compare-rebuild",
 	"investigate_idle": "upload-labs-investigate-idle", "inspect_resources": "upload-labs-trace-resources"}
@@ -42,7 +44,7 @@ static func complete(id: Variant, payload: Dictionary, modern: bool, public_data
 		payload.merge({"resultType": "complete", "ttlMs": 0, "cacheScope": "public" if public_data else "private"})
 	return {"jsonrpc": "2.0", "id": id, "result": payload}
 
-func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
+func handle(msg: Variant, owner: String, progress := Callable(), delivery: Variant = null) -> Dictionary:
 	if not msg is Dictionary or msg.get("jsonrpc") != "2.0" or not msg.get("method") is String:
 		return failure(null, -32600, "Expected one JSON-RPC request.")
 	var id = msg.get("id")
@@ -60,17 +62,19 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 		return failure(id, -32602, "Missing MCP client metadata.")
 	var method: String = msg.method
 	if not msg.has("id"):
-		if method == "notifications/cancelled" and p.has("requestId"):
+		if method == "notifications/cancelled" and (p.get("requestId") is String or p.get("requestId") is int):
+			cancellation.emit(owner, p.requestId)
 			service.cancel_request(owner, p.requestId)
 		return {}
 	match method:
 		"server/discover":
-			return complete(id, {"supportedVersions": VERSIONS, "capabilities": CAPS}, modern, true)
+			return complete(id, {"supportedVersions": VERSIONS, "capabilities": CAPS,
+				"_meta": {"io.modelcontextprotocol/serverInfo": INFO}}, modern, true)
 		"initialize":
 			if not p.get("protocolVersion") is String or not p.get("clientInfo") is Dictionary or not p.get("capabilities") is Dictionary:
 				return failure(id, -32602, "Invalid initialization parameters.")
 			return complete(id, {"protocolVersion": p.protocolVersion if p.protocolVersion in VERSIONS.slice(1) else "2025-11-25",
-				"capabilities": CAPS, "serverInfo": {"name": "Upload Labs", "version": VERSION}}, false)
+				"capabilities": CAPS, "serverInfo": INFO}, false)
 		"ping":
 			return complete(id, {}, modern)
 		"tools/list", "prompts/list", "resources/list", "resources/templates/list", "skills/list":
@@ -116,7 +120,7 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 			if name_ in LEGACY:
 				value = await _legacy(name_, args, owner)
 			else:
-				value = await service.call_tool(name_, args, owner, id, tools[name_].outputSchema)
+				value = await service.call_tool(name_, args, owner, id, tools[name_].outputSchema, delivery)
 			if report and not value.has("error"):
 				progress.call(token, 1, "Snapshot captured")
 			var formatter := _validated.bind(value, tools[name_].outputSchema) if name_ in LEGACY else _tool_result.bind(value)
@@ -174,13 +178,16 @@ func _read_resource(id: Variant, uri: Variant, modern: bool) -> Dictionary:
 			return failure(id, -32602, "Invalid resource identifier.")
 		var raw: Dictionary = await live.call("get_resource_info", {"resource_id": resource_id})
 		if raw.has("error"):
-			return failure(id, -32002, str(raw.error.get("message", "Resource unavailable.")), raw.error)
+			var code := -32603
+			if raw.error.get("code") == "resource_not_found":
+				code = -32602 if modern else -32002
+			return failure(id, code, str(raw.error.get("message", "Resource unavailable.")), raw.error)
 		if not Schema.accepts(raw.get("result"), catalog.resourceSchema) or raw.result.id != resource_id:
 			return failure(id, -32603, "The game returned an invalid resource definition.")
 		text_ = JSON.stringify(raw.result, "", false, true)
 		mime = "application/json"
 	else:
-		return failure(id, -32602, "Unknown resource.")
+		return failure(id, -32602 if modern else -32002, "Unknown resource.", {"code": "resource_not_found"})
 	return complete(id, {"contents": [{"uri": uri, "mimeType": mime, "text": text_}]}, modern, catalog.text.has(uri))
 
 func _legacy(name_: String, args: Dictionary, owner: String) -> Dictionary:

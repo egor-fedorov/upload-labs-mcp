@@ -7,7 +7,7 @@ const HEADER_LIMIT := 8192
 const BODY_LIMIT := 65536
 const LIMIT := HEADER_LIMIT + BODY_LIMIT
 const REASONS := {200:"OK", 202:"Accepted", 400:"Bad Request", 403:"Forbidden", 404:"Not Found",
-	405:"Method Not Allowed", 406:"Not Acceptable", 413:"Content Too Large", 415:"Unsupported Media Type", 503:"Service Unavailable"}
+	405:"Method Not Allowed", 406:"Not Acceptable", 411:"Length Required", 413:"Content Too Large", 415:"Unsupported Media Type", 503:"Service Unavailable"}
 
 var headers := {}
 var owner := "http:local"
@@ -45,9 +45,10 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 		for index in range(1, lines.size()):
 			var colon := lines[index].find(":")
 			var key := lines[index].left(colon).to_lower()
-			if colon <= 0 or headers.has(key) or not key.is_valid_ascii_identifier() and not key.replace("-", "_").is_valid_ascii_identifier():
+			if colon <= 0 or (headers.has(key) and key != "accept") or not key.is_valid_ascii_identifier() and not key.replace("-", "_").is_valid_ascii_identifier():
 				return reject(400)
-			headers[key] = lines[index].substr(colon + 1).strip_edges()
+			var value := lines[index].substr(colon + 1).strip_edges()
+			headers[key] = str(headers[key]) + ", " + value if headers.has(key) else value
 		var host: String = headers.get("host", "")
 		if host not in ["127.0.0.1:%d" % port, "localhost:%d" % port] or headers.get("origin", "http://" + host) != "http://" + host:
 			return reject(403)
@@ -69,7 +70,9 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 				accept_json = true
 		if not accept_json:
 			return reject(406)
-		var size_: String = headers.get("content-length", "")
+		if not headers.has("content-length"):
+			return reject(411, -32600, "Send a fixed Content-Length of up to 65536 bytes. Chunked requests are unsupported.")
+		var size_: String = headers["content-length"]
 		if headers.has("transfer-encoding") or size_.is_empty() or not size_.is_valid_int() or size_[0] not in "0123456789" or size_.length() > 8:
 			return reject(400)
 		length = size_.to_int()
@@ -111,7 +114,7 @@ func _validated(parsed: Dictionary) -> Dictionary:
 			var key := "uri" if msg.method == "resources/read" else "name"
 			if p.has(key) and mirror != p[key]:
 				return reject(400, -32020, "Mcp-Name does not match the request.")
-	if revision != "" and revision not in RPC.VERSIONS:
+	if revision != "" and revision not in RPC.VERSIONS and msg.method != "initialize":
 		return reject(400, -32022, "Unsupported protocol version.", {"requested": revision, "supported": RPC.VERSIONS})
 	return {"message": msg}
 

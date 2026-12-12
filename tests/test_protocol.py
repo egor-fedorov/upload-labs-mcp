@@ -95,6 +95,8 @@ async def running_wire(protocol, settings, *, command=None, env=None):
 
 
 class WireTests(unittest.IsolatedAsyncioTestCase):
+    revisions = ("2025-03-26", "2025-06-18", "2025-11-25", MODERN)
+
     @staticmethod
     def wire(revision, settings):
         return running_wire(revision, settings)
@@ -166,7 +168,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_real_wire_pages_progress_and_text(self):
-        for protocol in ("2025-03-26", "2025-06-18", "2025-11-25", MODERN):
+        for protocol in self.revisions:
             with self.subTest(protocol=protocol):
                 async with self.wire(protocol, self.settings) as wire:
                     tools, _ = await wire.request("tools/list", {})
@@ -197,7 +199,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                     self.assertCountEqual(ids, map(str, range(160)))
 
     async def test_continuations_validate_original_arguments_before_capture(self):
-        for protocol in ("2025-03-26", MODERN):
+        for protocol in (self.revisions[0], MODERN):
             async with self.wire(protocol, self.settings) as wire:
                 for tool, extra in (
                     ("query_graph", {"mode": "summary"}),

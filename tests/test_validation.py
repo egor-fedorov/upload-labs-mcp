@@ -29,7 +29,7 @@ def detailed(port_value, metadata):
 
 
 def wired():
-    data = detailed(None, {"state": "unavailable"})
+    data = detailed(None, {"state": "unavailable", "unit": None})
     source = data["nodes"][0]
     target = copy.deepcopy(source)
     target["id"] = "b"

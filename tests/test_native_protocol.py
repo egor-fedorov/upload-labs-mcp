@@ -41,7 +41,48 @@ def native_wire(revision, settings):
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeProtocol(protocol.WireTests):
+    revisions = ("2025-06-18", "2025-11-25", protocol.MODERN)
     wire = staticmethod(native_wire)
+
+    async def test_cancelled_capture_writes_no_late_progress_or_reply(self):
+        async with native_wire(protocol.MODERN, self.settings) as wire:
+            self.held = True
+            cancelled = await wire.send("tools/call", {"name": "snapshot", "_meta": {"progressToken": "a"}})
+            async with asyncio.timeout(5):
+                await self.entered.wait()
+                first = json.loads(await wire.process.stdout.readline())
+                self.assertEqual(first["params"]["progressToken"], "a")
+                other = await wire.send("tools/call", {"name": "get_status"})
+                await wire.send("notifications/cancelled", {"requestId": cancelled}, notify=True)
+                await self.cancelled.wait()
+                self.held = False
+                await asyncio.sleep(0.15)
+                barrier = await wire.send("ping", {})
+                ids = set()
+                while barrier not in ids:
+                    message = json.loads(await wire.process.stdout.readline())
+                    self.assertIn("result", message)
+                    ids.add(message["id"])
+                self.assertEqual(ids, {other, barrier})
+
+    async def test_discovery_and_resource_errors_by_revision(self):
+        async with native_wire(protocol.MODERN, self.settings) as wire:
+            report, _ = await wire.request("server/discover", {})
+            self.assertCountEqual(report["supportedVersions"], self.revisions)
+            self.assertEqual(report["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "Upload Labs")
+            wire.protocol = "2025-03-26"
+            reply, _ = await wire.request(
+                "initialize",
+                {"protocolVersion": wire.protocol, "capabilities": {}, "clientInfo": protocol.INFO},
+            )
+            self.assertEqual(reply["protocolVersion"], "2025-11-25")
+            for version in self.revisions:
+                wire.protocol = version
+                await wire.send("resources/read", {"uri": "upload-labs://unknown"})
+                async with asyncio.timeout(5):
+                    error = json.loads(await wire.process.stdout.readline())["error"]
+                self.assertEqual(error["code"], -32602 if version == protocol.MODERN else -32002)
+                self.assertEqual(error["data"]["code"], "resource_not_found")
 
     async def test_integral_defaults_and_numbers_round_trip(self):
         async with native_wire(protocol.MODERN, self.settings) as wire:
@@ -91,6 +132,7 @@ class NativeWireBounds(unittest.IsolatedAsyncioTestCase):
                 async with asyncio.timeout(5):
                     raw = await wire.process.stdout.readline()
                 self.assertNotIn(marker.encode(), raw)
+                self.assertEqual(json.loads(raw)["error"]["code"], -32603)
                 self.assertEqual(json.loads(raw)["error"]["data"]["code"], "invalid_config")
 
     async def test_invalid_frames_resynchronize_without_rounding_request_ids(self):
