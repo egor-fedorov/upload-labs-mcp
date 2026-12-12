@@ -1,18 +1,23 @@
 # Publishing Factory Analyzer
 
-## Prepare a 0.2.0 candidate
+## Review the candidate
 
-1. Build on a release branch with the pinned export templates. Run `uv run --managed-python --python 3.11.16 --no-project python scripts/build_rc.py --templates /path/to/templates --out dist/rc-0.2.0`. Keep the ZIP and SHA256SUMS from the same build.
-2. Run the tests on the extracted release artifact. Read the native Linux and Windows reports, copied Steam/Proton profile test and the measurements in the candidate record. A clean native Windows Steam installation is a separate manual check. [Verification gates](rc-0.2.0.md)
-3. Check Workshop copy, media and versioned links against the candidate commit. Write player-facing changes and upgrade instructions in `docs/workshop-notes/<version>.txt`. The staging script reads the file matching the ZIP version for Steam’s **Change Notes** tab. [0.2.0 change notes](workshop-notes/0.2.0.txt)
-   Ask the maintainer to audit the candidate and approve publication.
-4. After approval, check the `Unreleased` entries against the changes since the previous tag. Move the shipped entries under `## <version> — YYYY-MM-DD` in `CHANGELOG.md` and leave pending work under `Unreleased`. Record the verified artifact checksum. Rebuild and recheck if a packaged file changes.
+1. Prepare one ZIP for the in-game server and both native clients. On the candidate branch, run `uv run --managed-python --python 3.11.16 --no-project python scripts/build_rc.py --templates /path/to/templates --out dist/candidate-0.3.0`. Use a fresh destination for each release.
+2. Run the tests on that ZIP and the real-game check on a copy of the profile. Record the ZIP hash and the hashes of the description, notes, cover and gallery in [the candidate record](rc-0.3.0.md). Distinguish Windows runner tests from a real Windows Steam session. [Measurements](performance.md)
+3. Check all eleven tools against the [gallery](media/README.md), review [the description](workshop-description.txt) and [the Steam change note](workshop-notes/0.3.0.txt). Review scripts locally with `python scripts/stage_workshop.py --release dist/candidate-0.3.0 --out dist/local-review`. This creates a private VDF. Never upload that rehearsal file to a public item.
+4. After publication approval, move only shipped entries from `Unreleased` to a dated `## 0.3.0 — YYYY-MM-DD` heading in CHANGELOG.md. Remove the development warning from README and check that all versioned Workshop links will resolve at the tag. Run `python scripts/release_notes.py v0.3.0 dist/release-notes.md` and review the result. Changes to package inputs require a new build, validation and checksum. Changes to Workshop files require renewed review and new checksums.
 
-## Publish the reviewed ZIP
+## Merge before tagging
 
-1. Tag the reviewed commit. The workflow takes the GitHub Release description from that version’s changelog section at the tag. Let the tag build complete on Linux and Windows and compare the draft’s ZIP and SHA256SUMS with the reviewed files.
-2. Publish the GitHub Release with the title `Upload Labs MCP <version>` (for example, `Upload Labs MCP 0.2.0` for tag `v0.2.0`) and fast-forward the default branch. Confirm the tagged installation instructions open.
-3. Download the released assets into a fresh directory. Stage the Workshop item from that directory using the matching tag's `scripts/stage_workshop.py`. Inspect its item ID, content folder, version, visibility and change note before submitting.
-4. Upload the staged file to the existing Workshop item. In the item's gallery editor, add [the 0.2.0 tool card](media/workshop/tools.png) after the two rebuild screenshots. SteamCMD's `previewfile` sets the cover. The gallery uses separate image slots. Verify the three images, the change note and a clean subscription.
+1. Submit final release changes through a pull request against protected `main`. Wait for the build and all Linux and Windows jobs. Merge through GitHub. Auto-deletion of the source branch is expected.
+2. Record the merged commit from the PR, fetch `origin/main` and check out that exact SHA. Confirm it is the intended release commit on main. Wait for the **push to main** workflow for the same SHA. Download its `upload-labs-mcp` artifact into an empty directory with `gh run download RUN_ID -n upload-labs-mcp -D dist/merged`. Check SHA256SUMS and compare the ZIP to the reviewed hash. Stop if anything differs.
+3. Tag that exact commit with `git tag -a v0.3.0 MERGE_SHA -m "Upload Labs MCP 0.3.0"` and push only that tag. Confirm the remote tag resolves to the recorded SHA. The tag workflow verifies the manifest, candidate hash, packaged tests and changelog section. A rerun refreshes a draft only. It refuses to overwrite a published release.
+4. Compare the draft’s ZIP and SHA256SUMS against the reviewed artifact. Check the title `Upload Labs MCP 0.3.0`, changelog text and tagged documentation. Publish the approved GitHub Release. Confirm the latest download and all Workshop links resolve before touching Steam.
 
-The 0.2.0 build produces a single player ZIP. The PyPI publisher remains available for the historical Python version. Its 0.1.0 runbook and release hashes are preserved in the release tag. [0.1.0 release record](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/launch.md)
+## Update the existing Workshop item
+
+1. Download the published assets into a **new** directory with `gh release download v0.3.0 -D dist/published-0.3.0`. From the matching tag run `python scripts/stage_workshop.py --release dist/published-0.3.0 --out dist/steam-0.3.0 --public`. This only writes local files. Inspect app 3606890, item 3852842754, visibility 0, the sole ZIP, title, description, cover and change note.
+2. Upload the reviewed VDF using SteamCMD. The cover is the VDF preview. Replace the three gallery images separately in the Workshop editor in before, after, tools order. Compare source hashes with the candidate record before upload.
+3. Check the live page and Change Notes in a signed-out view. Compare the rendered text, code snippets, destinations and image order against the staged inputs. Compare original assets by hash when available. Steam may recompress images, so also inspect the displayed results. Verify a clean subscription, one successful loader entry and the delivered ZIP digest. Record any remaining delivery or platform checks explicitly.
+
+The historical [Python 0.1.0 release record](https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.1.0/docs/launch.md) covers the separate PyPI workflow. The native release has no wheel.

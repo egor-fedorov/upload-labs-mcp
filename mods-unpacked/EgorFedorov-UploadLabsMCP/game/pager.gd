@@ -74,13 +74,17 @@ class Scan:
 var scans := {}
 var next_sweep := 0
 var desktop_id := 0
+var generation := -1
 
 
 func clear() -> void:
 	scans.clear()
 
 
-func maintain(tree: SceneTree, now: int) -> void:
+func maintain(tree: SceneTree, now: int, current_generation: int) -> void:
+	if generation != current_generation:
+		clear()
+		generation = current_generation
 	if scans.is_empty():
 		return
 	var windows := Graph.active_windows(tree)

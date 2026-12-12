@@ -11,6 +11,13 @@ var at := 0
 var token := ""
 var invalid := false
 
+# Apply only to fields declared as integers. Keep measurements and request IDs intact.
+static func integral(value: Variant) -> Variant:
+	if value is float and is_finite(value) and absf(value) <= 9007199254740991.0 and value == floorf(value):
+		return int(value)
+	return value
+
+
 static func parse_bytes(bytes: PackedByteArray) -> Dictionary:
 	if bytes.size() > MAX_BYTES:
 		return {"error": {"code": "invalid_json", "message": "JSON exceeds the byte limit."}}

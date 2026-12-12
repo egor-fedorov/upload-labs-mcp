@@ -37,6 +37,7 @@ func configure(version: String, settings_file: String) -> void:
 
 
 func show_settings(enabled: bool, port: int, message: String) -> void:
+	_clear_manual()
 	listening = enabled
 	current_port = port
 	$Enabled.set_pressed_no_signal(enabled)
@@ -122,9 +123,11 @@ func _refresh_timer() -> void:
 	else:
 		$ActivityTimer.stop()
 		$Feedback.hide()
+		_clear_manual()
 
 
 func _feedback(message: String) -> void:
+	_clear_manual()
 	$Feedback.text = message
 	$Feedback.show()
 
@@ -134,4 +137,18 @@ func _copy(value: String, confirmation: String) -> void:
 		DisplayServer.clipboard_set(value)
 		_feedback(confirmation)
 	else:
-		_feedback("Clipboard unavailable. %s" % value)
+		_show_manual(value)
+
+
+func _clear_manual() -> void:
+	$ManualCopy.hide()
+	$ManualCopy.clear()
+
+
+func _show_manual(value: String) -> void:
+	_feedback("Clipboard unavailable. Scroll or select the text below. Keep paths and URLs private.")
+	var field: TextEdit = $ManualCopy
+	field.text = value
+	field.show()
+	field.grab_focus()
+	field.select_all()

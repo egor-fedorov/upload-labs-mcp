@@ -350,6 +350,10 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 mod_info = project / "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
                 self.assertIn(json.loads(mod_info.read_text())["version_number"], details["title"])
                 self.assertEqual(details["doctor"], "Choose Prepare local client first.")
+                manual = await stage(project, "manual_copy")
+                self.assertEqual(
+                    manual, {"selected": True, "editable": False, "visible": True, "bounded": True}
+                )
                 prefs_path = project / ROAMING / "Upload Labs/upload-labs-mcp.json"
                 self.assertEqual(Path(details["path"]).resolve(), prefs_path.resolve())
                 self.assertEqual(details["activity"], "Last request: none")

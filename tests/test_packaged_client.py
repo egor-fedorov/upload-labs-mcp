@@ -196,7 +196,7 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(profile.install(overlay)["config"], original)
         self.assertEqual(version(), "upgrade-test")
         self.assertEqual(profile.install(Path(PACKAGE))["config"], original)
-        self.assertEqual(version(), "upload-labs-mcp 0.2.0")
+        self.assertEqual(version(), f"upload-labs-mcp {bundle['version']}")
 
     async def test_sdk_reopens_archived_python_snapshot_in_a_new_native_process(self):
         from mcp import Client

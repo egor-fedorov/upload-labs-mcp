@@ -83,7 +83,7 @@ static func _validate_outcome(result: Dictionary, schema: Dictionary) -> Diction
 	return result
 
 
-func call_tool(name_: String, args: Dictionary, owner: String, request_id: Variant = null, output_schema: Dictionary = {}) -> Dictionary:
+func call_tool(name_: String, args: Dictionary, owner: String, request_id: Variant = null, output_schema: Dictionary = {}, delivery: Variant = null) -> Dictionary:
 	if closed:
 		return _cancelled()
 	if requests.size() >= MAX_REQUESTS:
@@ -102,6 +102,8 @@ func call_tool(name_: String, args: Dictionary, owner: String, request_id: Varia
 	var discard: Array = request.pending if reply.has("error") else request.drop_on_success
 	for handle in discard:
 		_drop(handle)
+	if delivery != null and not reply.has("error"):
+		delivery.pending = request.pending
 	requests.erase(request)
 	return reply
 
@@ -509,6 +511,11 @@ func _drop(id: String) -> void:
 			watches[id].inflight.cancel()
 		watches.erase(id)
 	history.drop(id)
+
+
+func discard_delivery(delivery: Dictionary) -> void:
+	for handle in delivery.get("pending", []):
+		_drop(handle)
 
 
 func cancel_request(owner: String, id: Variant) -> void:

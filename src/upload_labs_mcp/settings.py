@@ -303,6 +303,8 @@ def resolve_connection(
             if not isinstance(config, dict) or type(config.get("enabled")) is not bool:
                 raise ValueError("expected a boolean enabled field")
             port = config.get("port")
+            if type(port) is float and port.is_integer() and 1 <= port <= 65535:
+                port = int(port)
             if type(port) is not int or not 1 <= port <= 65535:
                 raise ValueError("expected integer port from 1 to 65535")
             conn.port, conn.port_source, conn.enabled = port, "settings", config["enabled"]

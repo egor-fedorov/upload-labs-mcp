@@ -162,6 +162,7 @@ func exercise() -> void:
 	expect(saved.has("data") and saved.data.name == "Straße", "unicode archive save: " + str(saved))
 	if not saved.has("data"):
 		return
+	lock_race()
 	var listed := await tool("list_archives", {"query": "STRASSE"})
 	expect(listed.has("data") and listed.data.records.size() == 1, "case-folded archive name")
 	var opened := await tool("snapshot", {"action": "open", "archive_id": saved.data.archive_id}, "bob")
@@ -317,6 +318,22 @@ func files(legacy_id: String, invalid_csv: String, missing: String) -> void:
 	expect(saved.has("data"), "export imported archive")
 	if saved.has("data"):
 		print("EXPORTED ", saved.data.archive_id)
+
+
+func lock_race() -> void:
+	var dir := DirAccess.open(primary)
+	var attempts := [0]
+	var create := func(path: String):
+		attempts[0] += 1
+		if attempts[0] == 1:
+			# Model a competing writer releasing the lock before the existence check.
+			return ERR_ALREADY_EXISTS
+		return dir.make_dir(path)
+	var result := service.archive._lock(dir, func(): return false, create)
+	expect(result.is_empty() and attempts[0] == 2, "retry a vanished lock")
+	expect(dir.remove(service.archive.LOCK) == OK, "lock acquired by this writer")
+	var cancelled := service.archive._lock(dir, func(): return true, create)
+	expect(cancelled.error.code == "cancelled" and attempts[0] == 2, "cancel before acquisition")
 
 
 func race(marker: String) -> void:

@@ -69,6 +69,19 @@ static func read_bounded(path: String, limit: int) -> Dictionary:
 	return {"bytes": bytes}
 
 
+static func read_settings(path: String) -> Dictionary:
+	var input := read_bounded(path, 65536)
+	if not input.has("bytes"):
+		return input
+	var cfg = Wire.parse_bytes(input.bytes).get("result")
+	if not cfg is Dictionary or not cfg.get("enabled") is bool:
+		return {"error": "invalid settings"}
+	var port = Wire.integral(cfg.get("port"))
+	if not port is int or port < 1 or port > 65535:
+		return {"error": "invalid port"}
+	return {"enabled": cfg.enabled, "port": port}
+
+
 static func vdf(path: String) -> Dictionary:
 	var contents := read_bounded(path, 1024 * 1024)
 	if not contents.has("bytes"):
@@ -283,17 +296,16 @@ func resolve(explicit: String = "", inventory: bool = false) -> Dictionary:
 			result.settings_file = pick("APPDATA", home.path_join("AppData/Roaming")).path_join(SETTINGS)
 			result.settings_source = "windows"
 	if result.settings_file != null:
-		var input := read_bounded(result.settings_file, 65536)
-		if not input.has("missing"):
-			var cfg = Wire.parse_bytes(input.bytes).get("result") if input.has("bytes") else null
-			if not cfg is Dictionary or not cfg.get("enabled") is bool or not cfg.get("port") is int or cfg.port < 1 or cfg.port > 65535:
-				return _invalid(result, "Cannot read valid settings at %s. Apply the port in Upload Labs Preferences." % result.settings_file)
+		var cfg := read_settings(result.settings_file)
+		if not cfg.has("missing"):
+			if cfg.has("error"):
+				return _invalid(result, "Cannot read valid settings. Apply the port in Upload Labs Preferences and check the local doctor report.")
 			result.port = cfg.port
 			result.enabled = cfg.enabled
 			result.port_source = "settings"
 			return result
 		if not configured.is_empty():
-			return _invalid(result, "Settings file %s does not exist. Correct the explicit path or apply Preferences." % result.settings_file)
+			return _invalid(result, "Settings file does not exist. Correct the explicit path or apply Preferences.")
 	if env.has("UPLOAD_LABS_MCP_PORT"):
 		var digits := str(env.UPLOAD_LABS_MCP_PORT).lstrip("0")
 		if not RegEx.create_from_string(r"\A[0-9]{1,5}\z").search(digits) or digits.to_int() > 65535:

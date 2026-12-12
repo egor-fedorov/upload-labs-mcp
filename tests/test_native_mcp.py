@@ -45,6 +45,58 @@ def post(port, body, **headers):
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeMCP(unittest.IsolatedAsyncioTestCase):
+    async def test_http_negotiation_and_framing(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        self.enterContext(run_game(project, port))
+        await stage(project, "on")
+        await stage(project, "empty")
+        body = b'{"jsonrpc":"2.0","id":9,"method":"ping"}'
+
+        def frame(*headers):
+            connection = HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                connection.putrequest("POST", "/mcp")
+                connection.putheader("Content-Type", "application/json")
+                connection.putheader("Accept", "text/event-stream")
+                connection.putheader("Accept", "application/json")
+                for name, value in headers:
+                    connection.putheader(name, value)
+                connection.endheaders(body)
+                return connection.getresponse().status
+            finally:
+                connection.close()
+
+        length = ("Content-Length", str(len(body)))
+        chunked = ("Transfer-Encoding", "chunked")
+        for expected, headers in (
+            (200, [length]),
+            (411, []),
+            (411, [chunked]),
+            (400, [length, chunked]),
+            (400, [length, length]),
+            (413, [("Content-Length", "65537")]),
+        ):
+            self.assertEqual(await asyncio.to_thread(frame, *headers), expected)
+        uri = "upload-labs://catalog/absent"
+        for version in ["2025-11-25", "2026-07-28"]:
+            modern = version == "2026-07-28"
+            params = {"uri": uri}
+            headers = {"MCP-Protocol-Version": version}
+            if modern:
+                params["_meta"] = {
+                    "io.modelcontextprotocol/protocolVersion": version,
+                    "io.modelcontextprotocol/clientInfo": {"name": "client", "version": "1"},
+                    "io.modelcontextprotocol/clientCapabilities": {},
+                }
+                headers.update({"Mcp-Method": "resources/read", "Mcp-Name": uri})
+            request = json.dumps({"jsonrpc": "2.0", "id": 12, "method": "resources/read", "params": params})
+            code, reply = await asyncio.to_thread(post, port, request, **headers)
+            self.assertEqual(code, 400 if modern else 200)
+            self.assertEqual(reply["error"]["code"], -32602 if modern else -32002)
+            self.assertEqual(reply["error"]["data"]["code"], "resource_not_found")
+
     async def test_shared_tick_survives_cancellation_from_another_waiter(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)
@@ -79,6 +131,46 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
         for field in ("desktop_id", "session_id", "tick", "capture_us"):
             self.assertEqual(reference[field], doc[field])
         self.assertEqual(reference["node_count"], len(doc["nodes"]))
+
+    async def test_categories_cannot_silently_expand_to_the_desktop(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        with run_game(project, port):
+            for name in ("on", "empty", "scopes"):
+                await stage(project, name)
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                for tool, args in (
+                    ("get_graph", {"category": "hacking"}),
+                    ("get_graph_page", {"category": "hacking"}),
+                    ("query_graph", {"category": "hacking"}),
+                    ("query_graph", {"categories": ["hacking"]}),
+                    ("query_graph", {"mode": "summary", "target_id": "x"}),
+                    ("snapshot", {"group_ids": ["x"]}),
+                ):
+                    result = await client.call_tool(tool, args)
+                    self.assertTrue(result.is_error, result)
+                    error = result.structured_content["error"]
+                    self.assertEqual((error["code"], error["stage"]), ("bad_request", "input"))
+                live = await client.call_tool("get_graph", {"categories": ["hacking"]})
+                self.assertEqual(len(live.structured_content["nodes"]), 2)
+                summary = await client.call_tool("query_graph", {"scope": {"categories": ["hacking"]}})
+                self.assertEqual(summary.structured_content["data"]["selected_nodes"], 2)
+                search = await client.call_tool("query_graph", {"mode": "search", "category": "hacking"})
+                self.assertEqual(len(search.structured_content["data"]["records"]), 2)
+
+    async def test_disagreeing_port_evidence_blocks_analysis(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        with run_game(project, port):
+            for name in ("on", "empty", "branch", "inconsistent"):
+                await stage(project, name)
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                for tool in ("snapshot", "diagnose", "query_graph"):
+                    reply = await client.call_tool(tool, {})
+                    self.assertTrue(reply.is_error, reply)
+                    self.assertEqual(reply.structured_content["error"]["code"], "invalid_result")
 
     async def test_native_transports_and_persistent_archive(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -127,7 +219,9 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.protocol_version, "2026-07-28")
                 self.assertEqual({t.name for t in (await client.list_tools()).tools}, NAMES)
                 status = await read(client, "get_status")
-                self.assertEqual((status["server_version"], status["status"]), ("0.2.0", "ready"))
+                self.assertEqual(
+                    (status["server_version"], status["status"]), (status["mod_version"], "ready")
+                )
                 self.assertTrue((await read(client, "list_groups"))["categories"])
                 graph = await read(client, "get_graph")
                 node = await read(client, "get_node", node_id=graph["nodes"][0]["id"])
@@ -135,7 +229,18 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("records", await read(client, "get_graph_page"))
                 base = (await read(client, "snapshot", budget="extended"))["data"]
                 ref = base["snapshot_id"]
-                summary = (await read(client, "query_graph", snapshot_id=ref))["data"]
+                summary = (await read(client, "query_graph", snapshot_id=ref, max_nodes=50.0))["data"]
+                for token in ("50", "50.0", "50e0", "50.1"):
+                    raw = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 20,
+                            "method": "tools/call",
+                            "params": {"name": "query_graph", "arguments": {"max_nodes": "TOKEN"}},
+                        }
+                    )
+                    _, response = await asyncio.to_thread(post, port, raw.replace('"TOKEN"', token))
+                    self.assertEqual(response["result"]["isError"], token == "50.1", response)
                 self.assertEqual(summary["selected_nodes"], base["node_count"])
                 report = await read(client, "diagnose", snapshot_id=ref)
                 self.assertIn("records", report["data"])

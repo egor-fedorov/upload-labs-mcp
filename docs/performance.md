@@ -1,5 +1,35 @@
 # Capture and analysis performance
 
+## Native MCP 0.3.0 candidate
+
+On 2026-12-12 the candidate ZIP ran on a copied Upload Labs 3.0.16 desktop under Proton on CachyOS. The hacking category had 12 selected nodes, one external neighbor, 41 ports and 18 wires. Of 60 normal-budget attempts, 53 succeeded and seven returned `capture_budget_exceeded`. Times below describe successful calls only. These are measurements from one machine and save. They do not establish a performance guarantee.
+
+| Batch | Accepted | Collection p50 / p95 (ms) | SDK over HTTP p50 / p95 (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 17/20 | 2.991 / 3.950 | 75.286 / 82.692 |
+| 2 | 18/20 | 2.970 / 3.752 | 70.977 / 82.912 |
+| 3 | 18/20 | 2.825 / 3.522 | 74.290 / 77.245 |
+
+The headless Godot 4.7.2 benchmark used the same ZIP. Each row represents one detailed extended-budget capture. Retained summary time is the median of repeated queries. Topology time includes every display page. On 1,000 nodes, the 500-node traversal limit intentionally produces a partial result.
+
+| Graph | Nodes | Ports | Collection (ms) | Capture HTTP (ms) | Retained summary (ms) | Topology (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Chain | 50 | 100 | 3.423 | 133.029 | 41.657 | 42.641 |
+| Chain | 1,000 | 2,000 | 58.608 | 478.144 | 42.214 | 49.388 |
+| Ring | 50 | 200 | 5.918 | 70.389 | 47.503 | 89.639 |
+| Ring | 1,000 | 4,000 | 83.512 | 869.913 | 41.535 | 188.981 |
+| Hub | 50 | 51 | 3.363 | 63.899 | 42.969 | 44.121 |
+| Hub | 1,000 | 1,001 | 28.742 | 292.191 | 44.770 | 55.146 |
+
+A separate 200-node ring with a detailed extended capture took 14.255 ms to collect and 193.944 ms over HTTP. A raw bridge read of that topology serialized 343,730 bytes in 43.165 ms. In a separate 1,000-node ring run, one-node requests succeeded 20/20 times from one client and 40/40 times from two concurrent clients. Median end-to-end times were 72.206 ms and 82.262 ms respectively. With a local watch active, all 20 one-node requests succeeded. Whole-ring reads exceeded the normal budget 20/20 times. A three-slot full-ring watch correctly returned zero samples, three gaps and incomplete coverage.
+
+Prefer a small scope for sampling. For an expensive manual read, request one extended capture and reuse the resulting ID. Background sampling always keeps the normal frame budget.
+
+```sh
+uv run --locked python tests/benchmark_native.py --zip dist/candidate-0.3.0/EgorFedorov-UploadLabsMCP.zip
+uv run --locked python scripts/real_game_smoke.py --zip dist/candidate-0.3.0/EgorFedorov-UploadLabsMCP.zip --native-http --probe --measure-hacking
+```
+
 ## Native MCP in 0.2.0
 
 On 2026-12-10, the packaged mod ran in Upload Labs 3.0.16 under Proton on CachyOS. A copied desktop supplied 12 hacking nodes, one external neighbor, 41 ports and 18 connections. Three warm-up calls preceded three batches of 20 detailed snapshots. All 60 succeeded with the normal 4 ms capture budget. Each successful call includes the synchronous timer and tick listener checks in its collection time. HTTP latency also includes waiting for a tick and delivering the handle. [Tested ZIP and platform checks](rc-0.2.0.md)

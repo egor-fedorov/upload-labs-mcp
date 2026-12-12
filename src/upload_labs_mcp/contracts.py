@@ -1,5 +1,6 @@
 """Public response contracts and validation at the game/archive boundary."""
 
+from collections import Counter
 from datetime import datetime
 from typing import Annotated, Any, Generic, Literal, TypeVar
 
@@ -217,7 +218,32 @@ class SnapshotDoc(Graph):
                         raise ValueError(f"Use an exact integer string for {name}.")
             if node.ports is not None and len({p.id for p in node.ports}) != len(node.ports):
                 raise ValueError("Duplicate port ID in a node.")
+        self._validate_wires()
         return self
+
+    def _validate_wires(self) -> None:
+        detailed = {n.id for n in self.nodes if n.ports is not None}
+        wires = Counter(
+            (e.source.node_id, e.source.port_id, e.to.node_id, e.to.port_id)
+            for e in self.connections
+            if e.source.node_id in detailed and e.to.node_id in detailed
+        )
+        incoming = set()
+        outgoing: Counter[tuple[str, str, str, str]] = Counter()
+        for node in self.nodes:
+            for port in node.ports or ():
+                src = port.source
+                if src and src.node_id in detailed:
+                    if port.direction not in {"input", "bidirectional"}:
+                        raise ValueError("A source must feed an input.")
+                    incoming.add((src.node_id, src.port_id, node.id, port.id))
+                for dst in port.targets:
+                    if dst.node_id in detailed:
+                        if port.direction not in {"output", "bidirectional"}:
+                            raise ValueError("Targets require an output.")
+                        outgoing[node.id, port.id, dst.node_id, dst.port_id] += 1
+        if wires != outgoing or incoming != wires.keys():
+            raise ValueError("Connections disagree with the detailed ports.")
 
 
 IdList = Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1, max_length=500)]
@@ -231,6 +257,13 @@ class Scope(BaseModel):
     radius: int = Field(default=0, ge=0, le=12)
     include_neighbors: bool = False
     detail: Literal["compact", "detailed"] = "detailed"
+
+    @field_validator("radius", mode="before")
+    @classmethod
+    def integral_radius(cls, value):
+        if type(value) is float and value.is_integer() and abs(value) <= MAX_SAFE_INT:
+            return int(value)
+        return value
 
     @model_validator(mode="after")
     def validate_scope(self):
@@ -263,6 +296,7 @@ class Reference(Model):
     tick: int
     captured_at: str
     source: Literal["live_capture", "retained", "imported"]
+    evaluated_at: str
     age_seconds: float
     scope: dict
     node_count: int

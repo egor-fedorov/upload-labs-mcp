@@ -1,3 +1,4 @@
+import copy
 import json
 import tempfile
 import unittest
@@ -27,7 +28,64 @@ def detailed(port_value, metadata):
     return {**document(), "nodes": [{"id": "n", "name": "", "type": "another_mod", "ports": [port]}]}
 
 
+def wired():
+    data = detailed(None, {"state": "unavailable", "unit": None})
+    source = data["nodes"][0]
+    target = copy.deepcopy(source)
+    target["id"] = "b"
+    data["nodes"].append(target)
+    for node, direction in ((source, "output"), (target, "input")):
+        node["ports"][0]["direction"] = direction
+        other = copy.deepcopy(node["ports"][0])
+        other["id"] = "q"
+        node["ports"].append(other)
+    for a, b in zip(source["ports"], target["ports"], strict=True):
+        src = {"node_id": source["id"], "port_id": a["id"]}
+        dst = {"node_id": target["id"], "port_id": b["id"]}
+        a["targets"].append(dst)
+        b["source"] = src
+        data["connections"].append({"from": src, "to": dst})
+    return data
+
+
+def broken_wires():
+    for mutation in range(6):
+        graph = wired()
+        a, b = graph["nodes"]
+        match mutation:
+            case 0:
+                graph["connections"].pop()
+            case 1:
+                b["ports"][0]["source"] = None
+            case 2:
+                b["ports"][0]["id"] = "renamed"
+            case 3:
+                a["ports"][0]["targets"].clear()
+            case 4:
+                graph["connections"].append(graph["connections"][0])
+            case 5:
+                a["ports"][0]["direction"] = "input"
+        yield graph
+
+
 class ArchiveValidationTests(unittest.TestCase):
+    def test_detailed_endpoints_agree_including_parallel_connections(self):
+        graph = wired()
+        SnapshotDoc.model_validate(graph)
+        graph["connections"].append(graph["connections"][0])
+        graph["nodes"][0]["ports"][0]["targets"] *= 2
+        graph["nodes"][0]["ports"][0]["direction"] = "bidirectional"
+        SnapshotDoc.model_validate(graph)
+        for invalid in broken_wires():
+            with self.assertRaises(ValueError):
+                SnapshotDoc.model_validate(invalid)
+        graph["external_node_ids"] = ["b"]
+        del graph["nodes"][1]["ports"]
+        SnapshotDoc.model_validate(graph)
+        graph["scope"] = {"detail": "compact"}
+        del graph["nodes"][0]["ports"]
+        SnapshotDoc.model_validate(graph)
+
     def test_numeric_domain_preserves_finite_floats_and_exact_int64(self):
         for value in (MIN_GODOT_INT, MAX_GODOT_INT):
             self.assertEqual(strict_json(str(value)), value)

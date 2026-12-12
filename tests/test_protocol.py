@@ -95,6 +95,8 @@ async def running_wire(protocol, settings, *, command=None, env=None):
 
 
 class WireTests(unittest.IsolatedAsyncioTestCase):
+    revisions = ("2025-03-26", "2025-06-18", "2025-11-25", MODERN)
+
     @staticmethod
     def wire(revision, settings):
         return running_wire(revision, settings)
@@ -166,7 +168,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
         return data
 
     async def test_real_wire_pages_progress_and_text(self):
-        for protocol in ("2025-03-26", "2025-06-18", "2025-11-25", MODERN):
+        for protocol in self.revisions:
             with self.subTest(protocol=protocol):
                 async with self.wire(protocol, self.settings) as wire:
                     tools, _ = await wire.request("tools/list", {})
@@ -197,7 +199,7 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                     self.assertCountEqual(ids, map(str, range(160)))
 
     async def test_continuations_validate_original_arguments_before_capture(self):
-        for protocol in ("2025-03-26", MODERN):
+        for protocol in (self.revisions[0], MODERN):
             async with self.wire(protocol, self.settings) as wire:
                 for tool, extra in (
                     ("query_graph", {"mode": "summary"}),
@@ -239,6 +241,28 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(self.capture_budgets, ["extended"] * 3)
             self.payload((await wire.tool("observe", {"action": "start", "max_samples": 1}))[0])
             self.assertEqual(self.capture_budgets, ["extended"] * 3 + ["normal"])
+
+    async def test_frozen_pages_keep_evaluation_time_after_release(self):
+        async with self.wire(MODERN, self.settings) as wire:
+            first = self.payload((await wire.tool("query_graph", {"mode": "search"}))[0])["data"]
+            ref = first["snapshot"]
+            self.assertTrue(ref["evaluated_at"].endswith("Z"))
+            key = ref["snapshot_id"]
+            self.payload((await wire.tool("snapshot", {"action": "release", "snapshot_id": key}))[0])
+            cursor = {"cursor": first["next_cursor"]}
+            page = self.payload((await wire.tool("query_graph", cursor))[0])
+            self.assertEqual(page["data"]["snapshot"], ref)
+            self.assertEqual(page, self.payload((await wire.tool("query_graph", cursor))[0]))
+            error, _ = await wire.tool("query_graph", {"snapshot_id": key})
+            self.assertEqual(error["structuredContent"]["error"]["code"], "snapshot_expired")
+
+    async def test_misplaced_selectors_fail_before_capture(self):
+        async with self.wire(MODERN, self.settings) as wire:
+            for name in ("get_graph", "get_graph_page", "query_graph", "snapshot", "diagnose"):
+                reply, _ = await wire.tool(name, {"category": "hacking"})
+                self.assertEqual(reply["structuredContent"]["error"]["code"], "bad_request")
+                self.assertIn("categories", reply["structuredContent"]["error"]["hint"])
+            self.assertFalse(self.methods)
 
     async def test_legacy_mod_keeps_pages_and_reports_upgrade(self):
         self.legacy = True

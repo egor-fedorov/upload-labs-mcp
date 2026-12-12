@@ -93,7 +93,7 @@ async def get_graph(
     include_neighbors: bool = False,
     include_ports: bool = False,
 ) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Graph]]:
-    """Read nodes and directed port connections for a category or player group.
+    """Read live nodes and directed connections in one frame. Use snapshot for post-tick analysis.
 
     For a subsystem, pass categories such as ["hacking"]. Discover IDs with list_groups.
     Each list selects a union. Passing both selects the intersection. To see incoming
@@ -103,7 +103,7 @@ async def get_graph(
 
     Set include_ports=True with a selector to read pause state, port resources,
     source/targets and count/production/required for all selected nodes in one
-    snapshot. External neighbors stay summaries. A null measurement is unavailable.
+    call. External neighbors stay summaries. A null measurement is unavailable.
     """
     selectors = {
         key: value
@@ -126,7 +126,7 @@ async def get_graph_page(
 ) -> Annotated[types.CallToolResult, contracts.LegacyResult[contracts.Page]]:
     """Read a large graph in bounded pages of node, port and link records.
 
-    Start with any get_graph filters, or no filters for all nodes. Membership is
+    Start with categories=["hacking"], group_ids, or no filters for all nodes. Membership is
     fixed at the start. Each node and its links are sampled when visited. A
     connection points from an output to an input. A port_target records an
     outgoing link outside a selection when external neighbors are omitted.

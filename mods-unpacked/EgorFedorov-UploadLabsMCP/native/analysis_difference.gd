@@ -115,12 +115,17 @@ static func compare(before: Dictionary, after: Dictionary) -> Dictionary:
 	var old := Index.counted(left.physical_edges)
 	var new := Index.counted(right.physical_edges)
 	for kind in ["connection_added", "connection_removed"]:
+		var missing := left if kind == "connection_added" else right
 		var current := new if kind == "connection_added" else old
 		var other := old if kind == "connection_added" else new
 		for edge in Index.sorted_keys(current):
 			var count: int = current[edge] - other.get(edge, 0)
 			if count > 0:
-				records.append(Index.link(edge).merged({"kind": kind, "occurrences": count}))
+				var a: String = edge[0][0]
+				var b: String = edge[1][0]
+				var visible := missing.detailed_nodes.has(a) or missing.detailed_nodes.has(b) or (missing.members.has(a) and missing.members.has(b))
+				var limited: bool = missing.scoped and not visible
+				records.append(Index.link(edge).merged({"kind": kind, "occurrences": count, "visibility_limited": limited}))
 	_compare_groups(records, before.get("groups", []), after.get("groups", []))
 	var observed := Diagnostics.findings(right)
 	if observed.has("error"):

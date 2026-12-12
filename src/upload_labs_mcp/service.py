@@ -33,6 +33,35 @@ LOCAL = types.ToolAnnotations(read_only_hint=False, destructive_hint=False, open
 Budget = Literal["normal", "extended"]
 
 
+def selector_error(tool, args):
+    if tool in {"get_graph", "get_graph_page"}:
+        if args.get("category") is not None or args.get("scope") is not None:
+            return 'Use categories=["hacking"] or group_ids on a live graph read.'
+    if tool in {"snapshot", "query_graph", "diagnose", "observe"}:
+        if (
+            args.get("categories") is not None
+            or args.get("group_ids") is not None
+            or tool != "query_graph"
+            and args.get("category") is not None
+        ):
+            return 'Put filters in scope, for example scope={"categories":["hacking"]}.'
+    if tool == "query_graph":
+        mode = args.get("mode", "summary")
+        if args.get("category") is not None and mode != "search":
+            return 'Use scope={"categories":["hacking"]} for a subsystem. category filters mode=search only.'
+        for key, modes in {
+            "text": ["search"],
+            "node_type": ["search"],
+            "node_id": ["trace", "path"],
+            "target_id": ["path"],
+            "node_ids": ["nodes"],
+            "resource": ["resources", "search", "trace", "path"],
+        }.items():
+            if args.get(key) is not None and mode not in modes:
+                return f"{key} requires mode {' or '.join(modes)}."
+    return None
+
+
 class UploadLabsServer(MCPServer):
     """Validate continuation arguments before SDK defaults can hide explicit fields."""
 
@@ -41,6 +70,8 @@ class UploadLabsServer(MCPServer):
         self.history = history
 
     async def call_tool(self, name, arguments, context=None):
+        if hint := selector_error(name, arguments):
+            return _failure(DomainError("bad_request", hint, "input"))
         paged = {"query_graph", "compare_snapshots", "diagnose", "observe", "list_archives"}
         if name in paged and arguments.get("cursor") is not None:
             allowed = {"cursor", "action"} if name == "observe" else {"cursor"}
@@ -242,11 +273,14 @@ def register(mcp: MCPServer, api: Analytics):
         cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[QueryPage]]:
         """Search, summarize, inspect nodes, trace a resource or find a directed path in one snapshot.
+        Select a subsystem with scope={"categories":["hacking"]} or scope.group_ids.
+        category, text and node_type filter search only. Use node_ids for nodes, node_id for trace or path
+        and target_id for path. resource applies to search, resources, trace and path.
         Use resources to count selected ports and physical wires by resource. Pass a resource ID for endpoints
         and transfer eligibility at the sampled tick.
         Use scope.node_ids with radius for a local neighborhood. A manual live read accepts capture_budget.
         Continue a result with its cursor alone.
-        complete describes search coverage; next_cursor continues display of the computed records.
+        Check complete for search coverage and next_cursor for more computed records.
         """
 
         async def run():

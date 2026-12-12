@@ -2,23 +2,25 @@
 
 [![Build and test on main](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml/badge.svg?branch=main)](https://github.com/egor-fedorov/upload-labs-mcp/actions/workflows/release.yml)
 
-Factory Analyzer lets your AI assistant inspect your Upload Labs factory. It can trace a resource, observe an idle machine or identify a wire that changed after a rebuild. The read-only MCP server runs inside Godot and listens on your computer.
+Factory Analyzer lets your AI assistant inspect your Upload Labs factory. It can trace a resource, observe an idle machine or identify a wire that changed after a rebuild. The server runs inside Godot and never edits the factory. You bring your own MCP client and AI model. The game listens only on this computer. Your client can send tool results to its model provider.
 
 On our test save, one capture of the hacking category returned **12 selected nodes, one external neighbor, 41 ports and 18 directed connections**. After a rebuild, comparing captures identified the wire removed from Build Infection to Spread Infection.
 
-The 0.2.0 download includes the in-game server and an optional offline client for Windows and Linux x86-64. [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the release ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.2.0/EgorFedorov-UploadLabsMCP.zip)
+The latest release includes the in-game server and an optional offline client for Windows and Linux x86-64. [Subscribe on Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the release ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/latest/download/EgorFedorov-UploadLabsMCP.zip)
 
 [![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
 
-[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.2.0 verification](docs/rc-0.2.0.md) · [Changelog](CHANGELOG.md)
+[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.3.0 candidate checks](docs/rc-0.3.0.md) · [Changelog](CHANGELOG.md)
 
 ## Connect your assistant
 
 1. Subscribe in Workshop or place the intact ZIP in the game's `mods` directory. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**.
-2. Choose **Copy MCP URL**. Register the whole URL in your local assistant. For Codex CLI, replace the placeholder in `codex mcp add upload_labs --url "PASTE_COPIED_URL"`. Copy a fresh URL for each additional client. [Setup by client](docs/installation.md#direct-http-connection)
+2. Choose **Copy MCP URL**. Register the whole URL in your local assistant. For Codex CLI, replace the placeholder in `codex mcp add upload_labs --url "PASTE_COPIED_URL"`. Keep each URL private and copy a fresh one per client. URLs separate temporary results. Saved archives are shared within the game profile. [Setup by client](docs/installation.md#direct-http-connection)
 3. Ask “Use upload_labs to check the connection and count my hacking nodes.” The assistant can check `get_status()` for `ready` and read the count from `list_groups()`.
 
 For stdio or offline archives, choose **Prepare local client** and **Copy stdio configuration**. For connection diagnostics, choose **Copy doctor command** and run the copied command in a terminal. [Stdio and diagnostics](docs/installation.md#stdio-offline-archives-and-doctor) · [Upgrade from the 0.1.0 Python companion](docs/installation.md#switch-from-the-010-python-companion)
+
+The development branch targets 0.3.0. In 0.2.0 a stalled final observation can hide missed samples. Check timestamps and sample counts before estimating idle frequency. [Changes since the last release](CHANGELOG.md#unreleased)
 
 ## Analyze a subsystem
 
@@ -88,7 +90,7 @@ Each UTF-8 JSON page fits within 16 KiB, including its cursor. The bridge also b
 | `external_node` | Summary of a directly connected node outside the selection. Each appears once when neighbors are requested. |
 | `port_target` | An outgoing target outside the selection when ports are requested and neighbors are omitted. Collect destinations from both `connection` and `port_target` by source endpoint to rebuild a port's `targets`. |
 
-Pass only the cursor to continue. Retrying the most recently used cursor returns the same page, including the final page. A cursor expires after two idle minutes, a desktop change or a bridge restart. On `cursor_expired`, discard the partial traversal and start again. The bridge retains up to 32 recent multi-page traversals for retries. On `page_busy`, resume an existing traversal or wait for a slot to expire. If one record exceeds the page budget, the tool reports `record_too_large`. Check `supports_graph_pages` in `get_status()` for compatibility.
+Pass only the cursor to continue. Retrying the most recently used cursor returns the same page, including the final page. A cursor expires after two idle minutes, a desktop change, a reboot or a bridge restart. On `cursor_expired`, discard the partial traversal and start again. The bridge retains up to 32 recent multi-page traversals for retries. On `page_busy`, resume an existing traversal or wait for a slot to expire. If one record exceeds the page budget, the tool reports `record_too_large`. Check `supports_graph_pages` in `get_status()` for compatibility.
 
 ## Development and verification
 
@@ -102,4 +104,4 @@ uv run --locked python scripts/generate_native_contract.py --check
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-Build the ZIP from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Release verification](docs/rc-0.2.0.md)
+Build the ZIP from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Release verification](docs/rc-0.3.0.md)

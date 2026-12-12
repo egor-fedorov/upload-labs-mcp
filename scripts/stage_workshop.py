@@ -12,6 +12,15 @@ from check_pypi_wheel import check_checksum, reviewed_artifacts
 ITEM_ID = "3852842754"
 
 
+def workshop_files(version: str) -> list[str]:
+    return [
+        "docs/workshop-description.txt",
+        f"docs/workshop-notes/{version}.txt",
+        "docs/media/workshop-cover.jpg",
+        *(f"docs/media/workshop/{name}.png" for name in ("before", "after", "tools")),
+    ]
+
+
 def stage(release: Path, destination: Path, public: bool = False) -> Path:
     version = json.loads((ROOT / MOD / "manifest.json").read_text(encoding="utf-8"))["version_number"]
     mod = release / (MOD.name + ".zip")
@@ -22,6 +31,8 @@ def stage(release: Path, destination: Path, public: bool = False) -> Path:
     if public:
         reviewed = reviewed_artifacts(ROOT / "docs" / f"rc-{version}.md")
         check_checksum(reviewed, mod.name, checksum, "Reviewed release artifacts")
+        for asset in workshop_files(version):
+            check_checksum(reviewed, asset, digest(ROOT / asset), "Reviewed Workshop files")
     with ZipFile(mod) as archive:
         manifest = json.loads(archive.read(f"{MOD.as_posix()}/manifest.json"))
         bundle = json.loads(archive.read(f"{MOD.as_posix()}/companion/bundle.json"))

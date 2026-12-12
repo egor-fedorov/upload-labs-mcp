@@ -1,0 +1,9 @@
+Factory Analyzer 0.3.0
+
+• A stalled game or client now leaves a visible gap at the end of an observation. Idle counts describe successful samples.
+• Comparisons flag wires that may simply have left your selection and preserve single-unit changes in large counters.
+• The analyzer checks wiring consistency before giving advice. It also explains misplaced category filters.
+• Live pages expire after a reboot. Saved snapshots remain available in the active profile.
+• Preferences shows selectable setup text when the clipboard is unavailable. Local profile paths stay out of MCP errors.
+
+After updating, restart Upload Labs. Direct HTTP users can keep their existing URL if the port is unchanged. For stdio, choose Prepare local client in Preferences and restart your assistant. Clients must support MCP 2025-06-18 or newer among the listed revisions. Python is optional.
