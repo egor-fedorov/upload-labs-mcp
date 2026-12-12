@@ -160,6 +160,25 @@ func _commit(dir: DirAccess, doc: Dictionary, name: Variant, cancel: Callable) -
 	return _cancelled() if cancel.call() else _io("Could not commit the snapshot archive.")
 
 
+func _lock(dir: DirAccess, cancel: Callable, create: Callable) -> Dictionary:
+	var until := Time.get_ticks_msec() + 2000
+	while true:
+		if cancel.call():
+			return _cancelled()
+		if dir.is_link(LOCK) or dir.file_exists(LOCK) or dir.is_link(".lock"):
+			return _io("The archive write lock has an unexpected file type.")
+		if create.call(LOCK) == OK:
+			return {}
+		# The winner can remove the directory between make_dir and dir_exists.
+		# Retry the atomic acquisition. Never infer ownership from a missing path.
+		if Time.get_ticks_msec() >= until:
+			if not dir.dir_exists(LOCK) or dir.is_link(LOCK):
+				return _io("Could not create the archive write lock.")
+			return Model.failure("archive_busy", "archive", "Retry after the other writer finishes. After a crash, close all native writers and remove the empty .native-write-lock directory.")
+		OS.delay_msec(10)
+	return _io("Could not acquire the archive write lock.")
+
+
 func save(doc: Dictionary, label: Variant, cancel: Callable) -> Dictionary:
 	if not valid_name(label):
 		return Model.failure("bad_request", "input", "Use a printable archive name of 1 to 128 characters.")
@@ -169,19 +188,9 @@ func save(doc: Dictionary, label: Variant, cancel: Callable) -> Dictionary:
 	if directory.has("error"):
 		return directory
 	var dir: DirAccess = directory.result
-	var until := Time.get_ticks_msec() + 2000
-	while true:
-		if cancel.call():
-			return _cancelled()
-		if dir.is_link(LOCK) or dir.file_exists(LOCK) or dir.is_link(".lock"):
-			return _io("The archive write lock has an unexpected file type.")
-		if dir.make_dir(LOCK) == OK:
-			break
-		if not dir.dir_exists(LOCK):
-			return _io("Could not create the archive write lock.")
-		if Time.get_ticks_msec() >= until:
-			return Model.failure("archive_busy", "archive", "Retry after the other writer finishes. After a crash, close all native writers and remove the empty .native-write-lock directory.")
-		OS.delay_msec(10)
+	var locked := _lock(dir, cancel, dir.make_dir)
+	if locked.has("error"):
+		return locked
 	var result := _commit(dir, doc, label.strip_edges() if label is String else null, cancel)
 	dir.remove(LOCK)
 	return result
