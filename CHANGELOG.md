@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Fixed
+
+- Observations count missed slots through the end of the sampling window, including late in-flight captures. Both reports and diagnoses flag incomplete coverage.
+- Live graph cursors expire on a desktop reboot even when the game reuses the same window container.
+- Equivalent schema-1 scopes compare successfully when one archive omits default options.
+- Deltas between exact counters and integral floating-point values preserve single-unit changes within the signed 64-bit range. Unsafe mixed differences report `precision_lost`.
+- Detailed snapshots reject conflicting connection lists and port references before graph analysis or diagnosis.
+- Native clients no longer receive local settings paths in MCP errors. Both entry points accept integral JSON ports and integer tool options written with decimal or exponent notation.
+- Concurrent archive writers retry lock acquisition when the previous writer releases the lock during a contention check.
+- Stdio suppresses progress and replies after an accepted cancellation. HTTP accepts split `Accept` headers and reports 411 when the request lacks a fixed length.
+
+### Changed
+
+- Comparison records flag connection changes with limited visibility. Snapshot references include the evaluation time of age and expiry estimates.
+- Misplaced category and group filters and incompatible query selectors return `bad_request` before a live capture.
+- Preferences displays selectable, scrollable setup text when the clipboard is unavailable.
+
+### Compatibility
+
+- Native MCP supports 2025-06-18, 2025-11-25 and 2026-07-28. The March 2025 revision with batch requests is no longer advertised.
+- Discovery includes server identity. Missing resources return `-32602` for July 2026 and `-32002` for legacy clients. Backend failures return `-32603`.
+
 ## 0.2.0 — 2026-12-10
 
 ### Added

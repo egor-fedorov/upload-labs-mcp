@@ -13,10 +13,21 @@ from upload_labs_mcp.settings import _vdf
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
     check_links = runpy.run_path(str(SCRIPTS / "build_rc.py"))["check_release_links"]
-    stage_workshop = runpy.run_path(str(SCRIPTS / "stage_workshop.py"))["stage"]
+    staging = runpy.run_path(str(SCRIPTS / "stage_workshop.py"))
+    stage_workshop = staging["stage"]
+    release_notes = runpy.run_path(str(SCRIPTS / "release_notes.py"))["release_notes"]
 
 
 class ReleaseToolsTests(unittest.TestCase):
+    def test_draft_notes_require_one_dated_nonempty_section(self):
+        heading = "## 0.3.0 — 2026-12-12\n"
+        text = "## Unreleased\n- Later\n" + heading + "\n### Fixed\n\n- Ready\n\n## 0.2.0\n- Earlier"
+        for _ in range(2):
+            self.assertEqual(release_notes(text, "v0.3.0"), "### Fixed\n\n- Ready\n")
+        for invalid in (text + "\n" + heading, heading, text.replace("Ready", ""), "## 0.3.01\n- Other"):
+            with self.assertRaises(ValueError):
+                release_notes(invalid, "v0.3.0")
+
     def test_release_links_and_install_pins_use_package_version(self):
         root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (root / "docs").mkdir()
@@ -85,12 +96,22 @@ class ReleaseToolsTests(unittest.TestCase):
             private = _vdf(config)["workshopitem"]
             self.assertEqual(private["visibility"], "2")
             self.assertEqual(private["changenote"], notes)
-            audit.write_text(f"## Release artifacts\n{sums}", encoding="utf-8")
+            (media / "workshop").mkdir()
+            for name in ("before", "after", "tools"):
+                (media / "workshop" / f"{name}.png").write_bytes(name.encode())
+            assets_text = "".join(
+                f"{hashlib.sha256((root / p).read_bytes()).hexdigest()}  {p}\n"
+                for p in staging["workshop_files"]("0.2.0")
+            )
+            audit.write_text(f"## Release artifacts\n{sums}{assets_text}", encoding="utf-8")
             stage_workshop(assets, destination, public=True)
             public = _vdf(config)["workshopitem"]
             self.assertEqual(public["visibility"], "0")
             self.assertEqual(public["changenote"], notes)
             self.assertEqual((destination / "content" / mod.name).read_bytes(), mod.read_bytes())
+            (media / "workshop/tools.png").write_bytes(b"changed")
+            with self.assertRaisesRegex(ValueError, "Reviewed Workshop files"):
+                stage_workshop(assets, destination, public=True)
             (assets / "SHA256SUMS").write_text(sums + f"{digest}  stale.whl\n", encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "checksum file"):
                 stage_workshop(assets, destination, public=True)
