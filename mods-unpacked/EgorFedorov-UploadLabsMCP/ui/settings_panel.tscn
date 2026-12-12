@@ -57,6 +57,14 @@ text = "Copy settings path"
 visible = false
 autowrap_mode = 3
 
+[node name="ManualCopy" type="TextEdit" parent="."]
+visible = false
+custom_minimum_size = Vector2(0, 112)
+editable = false
+wrap_mode = 1
+selecting_enabled = true
+tooltip_text = "Connection details for manual setup"
+
 [node name="Error" type="Label" parent="."]
 visible = false
 autowrap_mode = 3

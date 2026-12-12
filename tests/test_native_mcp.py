@@ -219,7 +219,9 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(client.protocol_version, "2026-07-28")
                 self.assertEqual({t.name for t in (await client.list_tools()).tools}, NAMES)
                 status = await read(client, "get_status")
-                self.assertEqual((status["server_version"], status["status"]), ("0.2.0", "ready"))
+                self.assertEqual(
+                    (status["server_version"], status["status"]), (status["mod_version"], "ready")
+                )
                 self.assertTrue((await read(client, "list_groups"))["categories"])
                 graph = await read(client, "get_graph")
                 node = await read(client, "get_node", node_id=graph["nodes"][0]["id"])

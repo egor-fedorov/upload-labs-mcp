@@ -2,15 +2,15 @@
 
 ## Install the mod
 
-The same ZIP contains the in-game server and optional local clients for x86-64 Windows and Linux.
+The ZIP contains the in-game server and optional local clients for x86-64 Windows and Linux. Use a separate AI assistant that supports MCP. The server listens locally. Check what your client sends to its model provider.
 
-1. Subscribe in Steam Workshop for automatic updates. For a manual install, place the intact ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation. Keep one copy of the mod active. [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the 0.2.0 ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/download/v0.2.0/EgorFedorov-UploadLabsMCP.zip)
+1. Subscribe in Steam Workshop for automatic updates. For a manual install, place the intact ZIP in the `mods` directory next to Upload Labs. Steam’s **Manage → Browse local files** opens the correct installation. Keep one copy of the mod active. [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3852842754) · [Download the latest released ZIP](https://github.com/egor-fedorov/upload-labs-mcp/releases/latest/download/EgorFedorov-UploadLabsMCP.zip)
 2. Restart Upload Labs, open a desktop and enable **Settings → Preferences → MCP Server**. The initial port is `37689`. Enter a port from 1 to 65535 and use **Apply** or **Enter** to save a change.
 3. Choose the connection that your MCP client supports. Both run on the computer with the game. A direct connection opens a local URL while the game runs. The optional stdio client starts on demand and can read saved archives after the game exits.
 
 ## Direct HTTP connection
 
-Choose **Copy MCP URL** in Preferences. In the examples below, replace `PASTE_COPIED_URL` with that entire URL and keep the quotes. Run the client on the same computer as the game. Each press generates a separate workspace for that client’s cursors, snapshots and observations. Keep the registered URL across connections and copy a fresh one for each additional client. The plain address shown in Preferences uses a shared workspace. The endpoint is available while the game and its listener are running.
+Choose **Copy MCP URL** in Preferences. In the examples below, replace `PASTE_COPIED_URL` with that entire URL and keep the quotes. Run the client on the same computer as the game. Each press generates a separate workspace for that client’s cursors, snapshots and observations. Keep the registered URL across connections and copy a fresh one for each additional client. The plain address shown in Preferences uses a shared workspace. Anyone using the same URL shares that workspace. Saved archives are shared across clients in the same profile. Keep URLs out of shared project files and screenshots. If the clipboard is unavailable, Preferences displays selectable text in a scrollable field. The endpoint is available while the game and its listener are running.
 
 ### Codex CLI
 
@@ -30,22 +30,25 @@ claude mcp add --transport http --scope user upload_labs "PASTE_COPIED_URL"
 
 ### VS Code
 
-In the Command Palette, run **MCP: Add Server**, choose **HTTP**, paste the URL and enter `upload_labs` as the name. Choose the user configuration to use it across projects. To configure it manually, merge the entry below into the `servers` object of your user MCP configuration. [VS Code MCP setup](https://code.visualstudio.com/docs/agent-customization/mcp-servers) · [Configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+On the computer running the game, choose **MCP: Add Server → HTTP**, paste the full URL, name it `upload_labs` and choose **Global → Copilot Global**. For manual setup, merge this entry into `$COPILOT_HOME/mcp-config.json` or `~/.copilot/mcp-config.json` when `COPILOT_HOME` is unset. [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 
 ```json
 {
-  "servers": {
+  "mcpServers": {
     "upload_labs": {
       "type": "http",
-      "url": "PASTE_COPIED_URL"
+      "url": "PASTE_COPIED_URL",
+      "tools": ["*"]
     }
   }
 }
 ```
 
+For an existing VS Code editor configuration in `mcp.json`, keep its `servers` root and use `"upload_labs": {"type":"http","url":"PASTE_COPIED_URL"}` inside it. Choose one configuration to avoid registering the same server twice. A remote extension host or container has its own loopback interface.
+
 ### Cursor
 
-Open `.cursor/mcp.json` in your home directory for all projects, or in your project directory for that project. Create the file with the example below, or add `upload_labs` to the existing `mcpServers` object. [Cursor MCP configuration](https://cursor.com/docs/context/mcp)
+Open `.cursor/mcp.json` in your home directory. Create the file with the example below, or add `upload_labs` to the existing `mcpServers` object. [Cursor MCP configuration](https://cursor.com/docs/context/mcp)
 
 ```json
 {
@@ -64,7 +67,7 @@ With the game desktop open, ask your assistant: “Use upload_labs to call get_s
 ## Stdio, offline archives and doctor
 
 1. In Preferences click **Prepare local client**. This explicitly copies and verifies the bundled program, the host’s Godot runtime and its license notices into a host-specific directory under the game profile’s `upload-labs-mcp/clients`. Wait for **Local client ready**. The mod starts no helper during installation.
-2. Click **Copy stdio configuration**. In **Claude Desktop on Windows**, open **Settings → Developer → Edit Config**, add the copied `upload_labs` entry under `mcpServers`, save, then fully quit and reopen Claude Desktop. For VS Code, copy the same `command` and `args` into a `servers.upload_labs` object with `"type": "stdio"` and restart the configured server. Preserve each array element as one argument so spaces and Unicode in the profile path survive. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
+2. Click **Copy stdio configuration**. In **Claude Desktop on Windows**, open **Settings → Developer → Edit Config**, add the copied `upload_labs` entry under `mcpServers`, save, then fully quit and reopen Claude Desktop. For VS Code Copilot Global, keep the copied `mcpServers.upload_labs` entry including `command` and `args`. Add `"type": "stdio"` and `"tools": ["*"]` inside that entry and restart the server. An existing editor-only configuration uses `servers.upload_labs` instead. Preserve each array element as one argument so spaces and Unicode in the profile path survive. [MCP guide to local clients](https://modelcontextprotocol.io/docs/develop/connect-local-servers) · [VS Code configuration reference](https://code.visualstudio.com/docs/agents/reference/mcp-configuration)
 3. Click **Copy doctor command**. Run it in PowerShell on Windows or a shell on Linux. Append `--json` for the machine-readable report. Keep this report and the copied URL private. Redact profile paths and workspace keys before sharing screenshots. The output includes the runtime and server versions, the selected settings and archive paths, endpoint or connection stage, and the next action. A ready desktop exits with 0. The game can be closed when diagnosing the connection, reading resources and prompts, listing archives or reopening an archive for analysis.
 
 On Windows the client launches the bundled EXE directly. Under Proton the mod prepares the Linux executable and translates the active game’s profile to the host filesystem. On Linux and Proton the generated command invokes `/bin/sh` with the packaged launcher and a literal executable path. The launcher sets the user's execute permission if necessary and replaces itself with the Godot process. A filesystem mounted `noexec` can still serve direct HTTP. Use a Steam library on an executable filesystem for the local client.
@@ -83,7 +86,7 @@ For manual commands the helper chooses `--settings FILE`, then `UPLOAD_LABS_MCP_
 | Steam Flatpak, Snap, external libraries, non-default prefixes | The generated config targets the active profile. Host client access to the profile and execution on its mount are required. Live Flatpak and Snap installations remain experimental. |
 | Other host architectures | Use direct HTTP if the game and adapter run there. The bundled local clients target x86-64. |
 
-The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Release verification record](rc-0.2.0.md)
+The full release gate records distinguish synthetic desktops, shipped artifacts and actual game runs. [Candidate checks](rc-0.3.0.md)
 
 ## Diagnose a failed connection
 
@@ -101,7 +104,7 @@ The full release gate records distinguish synthetic desktops, shipped artifacts 
 
 ## Update, roll back or remove
 
-Close the game, let Steam update the Workshop item or replace the manual ZIP, then restart. The game profile retains its settings and archive directory. Direct HTTP clients can keep the same keyed URL if the port matches. For stdio, choose **Prepare local client**, then restart the client using its existing configuration. Preparation keeps the executable and bootstrap pack at the registered path and verifies the new program pack by SHA-256 before activating it. A running helper can finish using the previous version. To roll back, reinstall the previous ZIP and prepare it again. The same registration will start that version.
+Close the game, let Steam update the Workshop item or replace the manual ZIP, then restart. The game profile retains its settings and archive directory. Direct HTTP clients can keep the same keyed URL if the port matches. For stdio, choose **Prepare local client**, then restart the client using its existing configuration. Preparation keeps the executable and bootstrap pack at the registered path and verifies the new program pack by SHA-256 before activating it. A running helper can finish using the previous version. To roll back between bundled builds using the same runtime and profile, reinstall the previous ZIP, prepare it again and restart the client. If the runtime or profile changes, copy the new configuration and replace the registration. Version 0.1.0 uses the original Python companion and has no built-in HTTP endpoint.
 
 ### Switch from the 0.1.0 Python companion
 

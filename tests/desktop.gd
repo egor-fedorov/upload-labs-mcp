@@ -114,6 +114,18 @@ func _process(_delta: float) -> bool:
 	match stage:
 		"on", "off":
 			panel.get_node("Enabled").button_pressed = stage == "on"
+		"manual_copy":
+			var content := "Long profile path / ".repeat(128) + "Ω"
+			panel._show_manual(content)
+			var field: TextEdit = panel.get_node("ManualCopy")
+			var details := FileAccess.open("res://controls.json", FileAccess.WRITE)
+			details.store_string(JSON.stringify({
+				"selected": field.get_selected_text() == content, "editable": field.editable,
+				"visible": field.visible, "bounded": field.custom_minimum_size.y == 112 and not field.scroll_fit_content_height,
+			}))
+			details.close()
+			DirAccess.remove_absolute(ProjectSettings.globalize_path("res://stage"))
+			return false
 		"panel_diagnostics":
 			var details := FileAccess.open("res://controls.json", FileAccess.WRITE)
 			details.store_string(JSON.stringify({

@@ -95,7 +95,7 @@
 </article>
 
 <article id="tools">
-  <header><span>UPLOAD LABS &nbsp;·&nbsp; FACTORY ANALYZER</span><span class="state">11 read-only MCP tools &nbsp;·&nbsp; 0.2.0</span></header>
+  <header><span>UPLOAD LABS &nbsp;·&nbsp; FACTORY ANALYZER</span><span class="state">11 MCP tools &nbsp;·&nbsp; No changes to your factory</span></header>
   <div class="intro">
     <div><h1>MCP runs inside Godot.</h1><p>No Python or separate server to install.</p></div>
     <div class="connection" aria-label="Your AI assistant connects to Upload Labs over local HTTP">
@@ -109,7 +109,7 @@
       <dl>
         <div class="tool-row"><dt>get_status</dt><dd class="args">{}</dd><dd>Check if the desktop is ready.</dd></div>
         <div class="tool-row"><dt>list_groups</dt><dd class="args">{}</dd><dd>Find categories and player groups.</dd></div>
-        <div class="tool-row"><dt>get_graph</dt><dd class="args">categories?, include_ports?</dd><dd>Read live nodes and their wiring.</dd></div>
+        <div class="tool-row"><dt>get_graph</dt><dd class="args">categories?, include_ports?</dd><dd>Ports require a category or group.</dd></div>
         <div class="tool-row"><dt>get_graph_page</dt><dd class="args">cursor?</dd><dd>Pass the cursor alone for the next page.</dd></div>
       </dl>
     </section>
@@ -126,7 +126,7 @@
       <dl>
         <div class="tool-row"><dt>snapshot</dt><dd class="args">scope?, budget?</dd><dd>Capture a group at one simulation tick.</dd></div>
         <div class="tool-row"><dt>compare_snapshots</dt><dd class="args">before, after?</dd><dd>Compare a baseline with a later state.</dd></div>
-        <div class="tool-row"><dt>observe</dt><dd class="args">action="start", max_samples?</dd><dd>Sample a group over time.</dd></div>
+        <div class="tool-row"><dt>observe</dt><dd class="args">action="start", scope?, max_samples?</dd><dd>Count samples and missed readings.</dd></div>
         <div class="tool-row"><dt>list_archives</dt><dd class="args">query?</dd><dd>Find saved baselines by name.</dd></div>
       </dl>
     </section>

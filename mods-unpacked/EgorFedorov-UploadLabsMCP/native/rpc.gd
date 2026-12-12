@@ -9,7 +9,7 @@ const CATALOG := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.j
 const MODERN := "2026-07-28"
 const VERSIONS := [MODERN, "2025-11-25", "2025-06-18"]
 const CAPS := {"tools": {}, "resources": {}, "prompts": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}
-const VERSION := "0.2.0"
+const VERSION := "0.3.0"
 const INFO := {"name": "Upload Labs", "version": VERSION}
 signal cancellation(owner: String, request_id: Variant)
 const LEGACY := ["get_status", "get_graph", "get_node", "get_graph_page", "list_groups"]
