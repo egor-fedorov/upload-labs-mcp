@@ -99,7 +99,7 @@ The full release gate records distinguish synthetic desktops, shipped artifacts 
 | Desktop loading or adapter incompatible | Finish loading, resume the simulation if required, and check the game version against the adapter report. Inspect live groups if the status advertises live reads. |
 | The local client bundle is missing or fails a checksum | Reinstall the complete Workshop ZIP and press **Prepare local client** again. A failed update keeps the last verified installation. If an already-installed directory is corrupt, close that helper and move only the directory named in the error aside before retrying. |
 | Proton host path unavailable | Check that Steam supplied a matching `STEAM_COMPAT_DATA_PATH` to the game. The panel verifies the two names identify the same directory. Direct HTTP remains available while resolving the profile. |
-| Clipboard unavailable | The panel displays the copied value in its feedback line. Use the URL or command from there. |
+| Clipboard unavailable | The panel selects the value in the text box below the message. Scroll to review it and copy the selection manually. Keep URLs and paths private. |
 | Old results or missing archives in another client | Check its workspace URL and profile archive directory. Temporary snapshots and watches belong to the client workspace. Use an explicit archive for a later process or game session. |
 
 ## Update, roll back or remove
