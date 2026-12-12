@@ -1,6 +1,7 @@
 extends RefCounted
 ## Pure operations shared by graph queries, differences, and diagnostic evidence.
 
+const Model := preload("history_model.gd")
 const Index := preload("graph_index.gd")
 const MAX_SAFE_INT := 9007199254740991
 const INT_MAX := 9223372036854775807
@@ -30,20 +31,14 @@ static func compatible(before: Dictionary, after: Dictionary) -> Dictionary:
 	for key in ["schema_version", "phase", "game_version"]:
 		if not same(before.get(key), after.get(key)):
 			return failure("incompatible_snapshot", "Snapshot %s must match." % key)
-	if not same(_scope(before), _scope(after)):
+	var left := Model.scope_of(before.get("scope"))
+	var right := Model.scope_of(after.get("scope"))
+	if left.has("error") or right.has("error") or not same(left.result, right.result):
 		return failure("incompatible_snapshot", "Use the same selection and capture options.")
 	for key in ["tick", "monotonic_ms"]:
 		if before.has(key) and after.has(key) and before[key] > after[key]:
 			return failure("incompatible_snapshot", "The baseline must be the earlier snapshot.")
 	return {}
-
-
-static func _scope(snapshot: Dictionary) -> Dictionary:
-	var selection: Dictionary = snapshot.get("scope", {}).duplicate()
-	for key in ["categories", "group_ids", "node_ids"]:
-		if selection.has(key):
-			selection[key] = Index.sorted_keys(Index.as_set(selection[key] if selection[key] else []))
-	return selection
 
 
 static func field(row: Dictionary, key: String) -> Dictionary:
@@ -146,6 +141,14 @@ static func _sum_digits(a: int, b: int) -> String:
 
 
 static func delta(old_value: Variant, new_value: Variant) -> Variant:
+	if (old_value is int) != (new_value is int):
+		var real: float = new_value if new_value is float else old_value
+		var integer: int = new_value if new_value is int else old_value
+		if real >= -9223372036854775808.0 and real < 9223372036854775808.0 and real == floorf(real):
+			new_value = int(new_value)
+			old_value = int(old_value)
+		elif integer < -MAX_SAFE_INT or integer > MAX_SAFE_INT:
+			return {"state": "precision_lost"}
 	if new_value is float or old_value is float:
 		var change := float(new_value) - float(old_value)
 		return change if is_finite(change) else {"state": "non_finite"}

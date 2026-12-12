@@ -4,6 +4,7 @@ from collections import Counter
 from math import isfinite
 from typing import Any
 
+from .contracts import MAX_GODOT_INT, MAX_SAFE_INT, MIN_GODOT_INT, Scope
 from .graph_analysis import AnalysisError, GraphIndex, Row, endpoint, link, port_ref, query_graph_data
 
 __all__ = ["AnalysisError", "GraphIndex", "compare_data", "diagnose_data", "query_graph_data"]
@@ -18,11 +19,10 @@ def _context(snapshot: Row) -> Row:
 
 
 def _scope_key(snapshot: Row) -> Row:
-    scope = dict(snapshot.get("scope", {}))
-    for key in ("categories", "group_ids", "node_ids"):
-        if key in scope:
-            scope[key] = sorted(set(scope[key] or ()))
-    return scope
+    try:
+        return Scope.model_validate(snapshot.get("scope", {})).wire()
+    except ValueError as exc:
+        raise AnalysisError("incompatible_snapshot", "Use the same selection and capture options.") from exc
 
 
 def check_compatible(before: Row, after: Row) -> None:
@@ -72,6 +72,16 @@ def _json_number(value: int | float) -> Any:
     return value if isfinite(value) else {"state": "non_finite"}
 
 
+def _delta(old: int | float, new: int | float) -> Any:
+    if isinstance(old, int) != isinstance(new, int):
+        real, integer = (old, new) if isinstance(old, float) else (new, old)
+        if isinstance(real, float) and real.is_integer() and MIN_GODOT_INT <= real <= MAX_GODOT_INT:
+            return _json_number(int(new) - int(old))
+        if abs(integer) > MAX_SAFE_INT:
+            return {"state": "precision_lost"}
+    return _json_number(new - old)
+
+
 def _changed(rows: list[Row], kind: str, obj_id: Row, left: Row, right: Row, keys) -> None:
     for key in keys:
         a, b = _field(left, key), _field(right, key)
@@ -117,7 +127,7 @@ def _compare_fields(a: Row, b: Row, rows: list[Row]) -> None:
                 row = {"kind": "measurement_changed", **ref, "metric": metric, "before": old, "after": new}
                 a_value, b_value = _number(old), _number(new)
                 if old.get("unit") == new.get("unit") and a_value is not None and b_value is not None:
-                    row["delta"] = _json_number(b_value - a_value)
+                    row["delta"] = _delta(a_value, b_value)
                 rows.append(row)
 
 

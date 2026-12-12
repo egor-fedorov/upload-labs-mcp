@@ -147,6 +147,9 @@ def fixtures():
         other = store(incompatible)
         compare(g, other)
         diagnose(other, before=g)
+    implicit = {**graph, "scope": {}}
+    explicit = {**graph, "scope": {"detail": "detailed", "include_neighbors": False, "radius": 0}}
+    compare(store(implicit), store(explicit))
     reordered = copy.deepcopy(graph)
     reordered["scope"]["categories"] = ["field", "field"]
     compare(g, store(reordered))
@@ -193,7 +196,18 @@ def fixtures():
             p["metrics"]["count"]["exact"] = value
         return store(sample)
 
-    for x, y in ((-(1 << 63), (1 << 63) - 1), ((1 << 63) - 1, -(1 << 63)), (-(1 << 53), 1), (0, 0), (1, 1.0)):
+    for x, y in (
+        (-(1 << 63), (1 << 63) - 1),
+        ((1 << 63) - 1, -(1 << 63)),
+        (-(1 << 53), 1),
+        (0, 0),
+        (1, 1.0),
+        (2**53 + 1, float(2**53)),
+        (-(2**53) - 1, float(-(2**53))),
+        (2**53 + 1, 0.5),
+        (float(-(2**63)), 2**63 - 1),
+        (2**63 - 1, float(2**63)),
+    ):
         old = (
             metrics(str(x), "exact_integer") if isinstance(x, int) and abs(x) > (1 << 53) - 1 else metrics(x)
         )
@@ -245,6 +259,9 @@ class NativeAnalysis(unittest.TestCase):
                 *(ROOT / MOD).glob("analysis*.gd"),
                 ROOT / MOD / "graph_index.gd",
                 ROOT / MOD / "json_wire.gd",
+                ROOT / MOD / "history_model.gd",
+                ROOT / MOD / "schema.gd",
+                ROOT / MOD / "json_size.gd",
             ]:
                 shutil.copy(script, native)
             shutil.copy(ROOT / "tests/native_analysis_fixture.gd", path)

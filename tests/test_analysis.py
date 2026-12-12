@@ -332,6 +332,21 @@ class SnapshotComparisons(unittest.TestCase):
         self.assertEqual(metrics["required"]["after"]["state"], "unavailable")
         self.assertEqual(metrics["count"]["delta"], {"state": "exact_integer", "exact": "-9007199254740992"})
 
+        q["count"] = float(1 << 53)
+        self.assertEqual(records(compare_data(a, b), "measurement_changed")[0]["delta"], -1)
+        self.assertEqual(records(compare_data(b, a), "measurement_changed")[0]["delta"], 1)
+        q["count"] = 0.5
+        delta = records(compare_data(a, b), "measurement_changed")[0]["delta"]
+        self.assertEqual(delta, {"state": "precision_lost"})
+
+    def test_implicit_defaults_in_schema_one(self):
+        a = make_graph("A")
+        a["scope"] = {}
+        b = copy.deepcopy(a)
+        b["scope"] = {"include_neighbors": False, "detail": "detailed", "radius": 0}
+        self.assertEqual(compare_data(a, b)["records"], [])
+        self.assertEqual(a["scope"], {})
+
     def test_scope_and_identity_compatibility(self):
         a = make_graph("AB")
         a["scope"]["categories"] = ["x", "y"]
