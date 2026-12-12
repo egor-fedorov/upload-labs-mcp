@@ -287,13 +287,13 @@ func resolve(explicit: String = "", inventory: bool = false) -> Dictionary:
 		if not input.has("missing"):
 			var cfg = Wire.parse_bytes(input.bytes).get("result") if input.has("bytes") else null
 			if not cfg is Dictionary or not cfg.get("enabled") is bool or not cfg.get("port") is int or cfg.port < 1 or cfg.port > 65535:
-				return _invalid(result, "Cannot read valid settings at %s. Apply the port in Upload Labs Preferences." % result.settings_file)
+				return _invalid(result, "Cannot read valid settings. Apply the port in Upload Labs Preferences and check the local doctor report.")
 			result.port = cfg.port
 			result.enabled = cfg.enabled
 			result.port_source = "settings"
 			return result
 		if not configured.is_empty():
-			return _invalid(result, "Settings file %s does not exist. Correct the explicit path or apply Preferences." % result.settings_file)
+			return _invalid(result, "Settings file does not exist. Correct the explicit path or apply Preferences.")
 	if env.has("UPLOAD_LABS_MCP_PORT"):
 		var digits := str(env.UPLOAD_LABS_MCP_PORT).lstrip("0")
 		if not RegEx.create_from_string(r"\A[0-9]{1,5}\z").search(digits) or digits.to_int() > 65535:

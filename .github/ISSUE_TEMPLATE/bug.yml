@@ -27,5 +27,5 @@ body:
     id: doctor
     attributes:
       label: Connection diagnostics
-      description: For connection issues, include the status shown in MCP Server preferences. If available, use Prepare local client, then Copy doctor command. Run the command with --json and share the stage, code and versions. Omit personal paths and save data.
+      description: For connection issues, include the status shown in MCP Server preferences. If available, use Prepare local client, then Copy doctor command. Run the command with --json and share the stage, code and versions. Remove personal paths, save data, copied MCP URLs and client keys from text and screenshots.
       render: text

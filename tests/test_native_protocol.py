@@ -1,5 +1,6 @@
 """Run the released stdio protocol and skill contract against the Godot host."""
 
+import asyncio
 import json
 import shutil
 import tempfile
@@ -50,6 +51,24 @@ class NativeSkills(skills.SkillWireTests):
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeWireBounds(unittest.IsolatedAsyncioTestCase):
+    async def test_only_local_diagnostics_include_settings_paths(self):
+        directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        marker = "private-profile-do-not-disclose"
+        settings = directory / (marker + ".json")
+        for contents in (None, "{}"):
+            if contents:
+                settings.write_text(contents)
+            async with native_wire(protocol.MODERN, settings) as wire:
+                for tool in ("get_status", "snapshot"):
+                    result, _ = await wire.tool(tool)
+                    self.assertNotIn(marker, json.dumps(result))
+                    self.assertEqual(result["structuredContent"]["error"]["code"], "invalid_config")
+                await wire.send("resources/read", {"uri": "upload-labs://catalog/files"})
+                async with asyncio.timeout(5):
+                    raw = await wire.process.stdout.readline()
+                self.assertNotIn(marker.encode(), raw)
+                self.assertEqual(json.loads(raw)["error"]["data"]["code"], "invalid_config")
+
     async def test_invalid_frames_resynchronize_without_rounding_request_ids(self):
         directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         settings = directory / "settings.json"
