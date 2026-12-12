@@ -330,7 +330,8 @@ def register(mcp: MCPServer, api: Analytics):
         memory_mib: Annotated[int, Field(ge=1, le=64)] = 16,
         cursor: str | None = None,
     ) -> Annotated[types.CallToolResult, Outcome[WatchPage]]:
-        """Start bounded real-time sampling, read its measurements, or stop it. Watches belong to this MCP process."""
+        """Sample at start and at intervals strictly before the deadline, up to max_samples.
+        Read or stop in the same workspace. Check missed, limits_hit and timestamps before inferring idle frequency."""
 
         async def run():
             if cursor is not None:

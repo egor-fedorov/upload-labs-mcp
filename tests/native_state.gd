@@ -10,6 +10,7 @@ var primary: String
 var tick := 0
 var session := "game"
 var freeze := false
+var watch_now := 0.0
 var hold := false
 var waiting := false
 var failures := []
@@ -192,7 +193,49 @@ func exercise() -> void:
 	expect(code(overflow) == "capacity_exceeded", "snapshot history memory quota")
 
 
+func deadlines() -> void:
+	service.watch_clock = func(): return watch_now
+	for spec in [[1.0, 0.25, 4, 1, 3], [60.0, 2.0, 30, 28, 2], [2.1, 0.3, 10, 1, 6], [60.0, 1.0, 2, 1, 1]]:
+		watch_now = 0.0
+		var start := await tool("observe", {"action": "start", "duration_seconds": spec[0], "interval_seconds": spec[1], "max_samples": spec[2]})
+		var id: String = start.data.watch_id
+		for i in range(1, spec[3]):
+			watch_now = i * spec[1]
+			service.pump()
+			while service.watches[id].inflight != null:
+				await process_frame
+		watch_now = spec[0]
+		service.pump()
+		for method in ["observe", "diagnose"]:
+			var args := {"watch_id": id}
+			if method == "observe":
+				args.action = "read"
+			var report: Dictionary = (await tool(method, args)).data
+			expect(report.samples == spec[3] and report.missed == spec[4], "deadline count " + str(spec))
+			expect(not report.complete and "sample_gaps" in report.limits_hit, "deadline coverage " + method)
+			if method == "observe":
+				while report.get("next_cursor") != null:
+					report = (await tool(method, {"action": "read", "cursor": report.next_cursor})).data
+				expect(report.records.back().get("intervals") == spec[4], "one final gap")
+		service._drop(id)
+	watch_now = 0.0
+	var pending := await tool("observe", {"action": "start", "duration_seconds": 1, "interval_seconds": 0.25})
+	var key: String = pending.data.watch_id
+	hold = true
+	watch_now = 0.25
+	service.pump()
+	expect(waiting, "pending at deadline")
+	watch_now = 1.1
+	release_capture()
+	service.pump()
+	var late: Dictionary = (await tool("observe", {"action": "read", "watch_id": key})).data
+	expect(late.samples == 1 and late.missed == 3 and late.records.back().intervals == 3, "late completion counted once")
+	service._drop(key)
+	service.watch_clock = History.now
+
+
 func watches() -> void:
+	await deadlines()
 	var start := await tool("observe", {"action": "start", "interval_seconds": 0.25, "max_samples": 3})
 	expect(start.has("data") and start.data.samples == 1 and last_budget == "normal", "first observation: " + str(start))
 	if not start.has("data"):
@@ -219,7 +262,7 @@ func watches() -> void:
 		await process_frame
 	var stopped := await tool("observe", {"action": "stop", "watch_id": id})
 	release_capture()
-	expect(stopped.data.reason == "requested" and stopped.data.samples == 1, "stop while capture is pending")
+	expect(stopped.data.reason == "requested" and stopped.data.samples == 1 and stopped.data.missed == 0, "stop while capture is pending")
 	var read := await tool("observe", {"action": "read", "watch_id": id})
 	expect(read.data.samples == 1 and not read.data.complete and "requested" in read.data.limits_hit, "no late sample after stop")
 	freeze = true

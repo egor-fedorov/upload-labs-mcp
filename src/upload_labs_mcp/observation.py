@@ -10,6 +10,13 @@ from .history import memory_size
 from .settings import BridgeError
 
 
+def elapsed_slots(elapsed, duration, interval, cap):
+    """Count fully elapsed slots, excluding the endpoint and any beyond the cap."""
+    if elapsed < duration:
+        return min(cap, math.floor(elapsed / interval))
+    return min(cap, max(1, math.ceil(duration / interval - 1e-12)))
+
+
 class Observations:
     def __init__(self, history, capture, diagnose):
         self.history = history
@@ -86,11 +93,36 @@ class Observations:
         state["finished"] = self.history.clock()
         self.history.entries[key].expires = self.history.clock() + 900
 
+    def record_missed(self, key, state, elapsed):
+        slots = elapsed_slots(
+            elapsed, state["duration_seconds"], state["interval_seconds"], state["max_samples"]
+        )
+        skipped = slots - state["samples"] - state["missed"]
+        if skipped > 0:
+            state["missed"] += skipped
+            self.append(
+                key,
+                state,
+                {"kind": "gap", "reason": "deadline_missed", "intervals": skipped, "at_seconds": elapsed},
+            )
+
+    def expired(self, key, state):
+        duration = state["duration_seconds"]
+        now = self.history.clock()
+        if now < state["started"] + duration:
+            return False
+        self.record_missed(key, state, max(duration, now - state["started"]))
+        if state["status"] == "running":
+            self.finish(key, state, "duration")
+        return True
+
     async def sample(self, key, state):
         from .analysis import AnalysisError
 
         try:
             doc = await self.capture(state["scope"], "normal")
+            if self.expired(key, state):
+                return
             context = (doc["session_id"], doc["desktop_id"])
             if state["context"] and context != state["context"]:
                 self.finish(key, state, "stale_session")
@@ -123,10 +155,12 @@ class Observations:
                 },
                 "metrics": self.metrics(doc),
             }
-            if self.append(key, state, row):
+            if not self.expired(key, state) and self.append(key, state, row):
                 state["ticks"].add(tick)
                 state["samples"] += 1
         except (BridgeError, DomainError, AnalysisError) as exc:
+            if self.expired(key, state):
+                return
             code = getattr(exc, "reason", None) or getattr(exc, "code", "bridge_error")
             state["missed"] += 1
             self.append(
@@ -134,7 +168,11 @@ class Observations:
                 state,
                 {"kind": "gap", "at_seconds": self.history.clock() - state["started"], "reason": code},
             )
-            if code not in {"capture_budget_exceeded", "capture_busy", "timeout"}:
+            if state["status"] == "running" and code not in {
+                "capture_budget_exceeded",
+                "capture_busy",
+                "timeout",
+            }:
                 self.finish(key, state, code)
 
     @staticmethod
@@ -157,46 +195,21 @@ class Observations:
     async def run(self, key, state):
         try:
             deadline = state["started"] + state["duration_seconds"]
-            due = state["started"] + state["interval_seconds"]
-            while state["status"] == "running" and state["samples"] + state["missed"] < state["max_samples"]:
+            while state["status"] == "running":
+                used = state["samples"] + state["missed"]
+                if used >= state["max_samples"]:
+                    self.finish(key, state, "sample_limit")
+                    break
+                due = state["started"] + used * state["interval_seconds"]
+                await asyncio.sleep(max(0, min(due, deadline) - self.history.clock()))
+                if self.expired(key, state):
+                    break
                 now = self.history.clock()
-                if now > due:
-                    skipped = min(
-                        math.ceil((now - due) / state["interval_seconds"]),
-                        state["max_samples"] - state["samples"] - state["missed"],
-                    )
-                    state["missed"] += skipped
-                    self.append(
-                        key,
-                        state,
-                        {
-                            "kind": "gap",
-                            "reason": "deadline_missed",
-                            "intervals": skipped,
-                            "at_seconds": now - state["started"],
-                        },
-                    )
-                    due += skipped * state["interval_seconds"]
-                if due >= deadline:
-                    await asyncio.sleep(max(0, deadline - self.history.clock()))
-                    break
-                if state["samples"] + state["missed"] >= state["max_samples"]:
-                    break
-                await asyncio.sleep(max(0, due - self.history.clock()))
-                if self.history.clock() >= deadline:
-                    break
-                await self.sample(key, state)
-                due += state["interval_seconds"]
-            if state["status"] == "running":
-                self.finish(
-                    key,
-                    state,
-                    (
-                        "sample_limit"
-                        if state["samples"] + state["missed"] >= state["max_samples"]
-                        else "duration"
-                    ),
-                )
+                if now < due:
+                    continue
+                self.record_missed(key, state, now - state["started"])
+                if state["status"] == "running" and state["samples"] + state["missed"] < state["max_samples"]:
+                    await self.sample(key, state)
         except asyncio.CancelledError:
             self.finish(key, state, "cancelled")
             raise
