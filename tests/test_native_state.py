@@ -11,6 +11,8 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
+from test_validation import broken_wires
+
 from upload_labs_mcp.history import History
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +97,7 @@ class NativeStateTests(unittest.TestCase):
             return file
 
         for damaged in [
+            *broken_wires(),
             {**doc, "schema_version": 1.0},
             {**doc, "captured_at": "2026-02-31T12:00:00Z"},
             {**doc, "scope": {"radius": 4}},

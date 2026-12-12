@@ -140,7 +140,43 @@ static func validated(doc: Variant, schema: Dictionary, imported: bool = false) 
 				if number is int and (number < -SAFE_INT or number > SAFE_INT):
 					return error
 
+	if not _valid_wires(doc):
+		return error
 	return {"result": {"doc": doc, "charge": charge(doc), "captured": captured}}
+
+
+# A detailed output repeats each wire. A detailed input records one supplier,
+# including when more than one identical wire is present.
+static func _valid_wires(doc: Dictionary) -> bool:
+	var detailed := {}
+	var incoming := {}
+	var outgoing := {}
+	var wires := {}
+	for node in doc.nodes:
+		if node.get("ports") is Array:
+			detailed[node.id] = true
+	for edge in doc.connections:
+		if detailed.has(edge.from.node_id) and detailed.has(edge.to.node_id):
+			var key := [edge.from.node_id, edge.from.port_id, edge.to.node_id, edge.to.port_id]
+			wires[key] = wires.get(key, 0) + 1
+	for node in doc.nodes:
+		if not detailed.has(node.id):
+			continue
+		for port in node.ports:
+			var src = port.source
+			if src != null and detailed.has(src.node_id):
+				var key := [src.node_id, src.port_id, node.id, port.id]
+				if port.direction not in ["input", "bidirectional"] or not wires.has(key):
+					return false
+				incoming[key] = true
+			for dst in port.targets:
+				if not detailed.has(dst.node_id):
+					continue
+				var key := [node.id, port.id, dst.node_id, dst.port_id]
+				if port.direction not in ["output", "bidirectional"] or not wires.has(key):
+					return false
+				outgoing[key] = outgoing.get(key, 0) + 1
+	return incoming.size() == wires.size() and outgoing == wires
 
 
 static func charge(value: Variant) -> int:

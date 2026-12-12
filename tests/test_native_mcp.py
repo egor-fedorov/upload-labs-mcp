@@ -107,6 +107,19 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 search = await client.call_tool("query_graph", {"mode": "search", "category": "hacking"})
                 self.assertEqual(len(search.structured_content["data"]["records"]), 2)
 
+    async def test_disagreeing_port_evidence_blocks_analysis(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        with run_game(project, port):
+            for name in ("on", "empty", "branch", "inconsistent"):
+                await stage(project, name)
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                for tool in ("snapshot", "diagnose", "query_graph"):
+                    reply = await client.call_tool(tool, {})
+                    self.assertTrue(reply.is_error, reply)
+                    self.assertEqual(reply.structured_content["error"]["code"], "invalid_result")
+
     async def test_native_transports_and_persistent_archive(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)

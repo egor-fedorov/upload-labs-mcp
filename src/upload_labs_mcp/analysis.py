@@ -153,7 +153,17 @@ def compare_data(before: Row, after: Row) -> Row:
     new = Counter(right.edges) | Counter(right.boundary)
     for kind, changes in (("connection_added", new - old), ("connection_removed", old - new)):
         for edge, count in sorted(changes.items()):
-            rows.append({"kind": kind, **link(edge), "occurrences": count})
+            missing = left if kind == "connection_added" else right
+            endpoints = {edge[0][0], edge[1][0]}
+            visible = bool(endpoints & missing.detailed_nodes) or endpoints <= missing.members
+            rows.append(
+                {
+                    "kind": kind,
+                    **link(edge),
+                    "occurrences": count,
+                    "visibility_limited": bool(missing.scoped) and not visible,
+                }
+            )
 
     old_groups = {g["id"]: g for g in before.get("groups", ())}
     new_groups = {g["id"]: g for g in after.get("groups", ())}

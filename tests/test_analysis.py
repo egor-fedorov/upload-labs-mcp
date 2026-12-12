@@ -317,6 +317,16 @@ class SnapshotComparisons(unittest.TestCase):
         self.assertEqual(records(diff, "measurement_changed")[0]["delta"], 3.5)
         self.assertEqual(compare_data(a, a)["records"], [])
 
+    def test_wire_disappearing_with_a_group_is_not_proof_of_disconnection(self):
+        full = make_graph("AB", [("A", "out", "B", "in")])
+        hidden = make_graph("C")
+        lost = records(compare_data(full, hidden), "connection_removed")
+        self.assertTrue(lost[0]["visibility_limited"])
+        added = records(compare_data(hidden, full), "connection_added")
+        self.assertTrue(added[0]["visibility_limited"])
+        visible = make_graph("AB")
+        self.assertFalse(records(compare_data(full, visible), "connection_removed")[0]["visibility_limited"])
+
     def test_metric_coverage_and_exact_int(self):
         a = make_graph("AB", [("A", "out", "B", "in")])
         p = a["nodes"][0]["ports"][0]

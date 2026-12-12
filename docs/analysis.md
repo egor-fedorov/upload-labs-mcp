@@ -119,6 +119,10 @@ for total in totals["records"]:
         break
 ```
 
+For a wire with two detailed endpoints, connections, output targets and the input supplier must agree. A contradiction returns `invalid_result` on capture or `archive_invalid` on import. External summaries and compact nodes can lack port details. A change with `visibility_limited=true` only establishes that the wire entered or left the selection. Check a wider capture before concluding the player rewired it.
+
+Mixed integer and float deltas use exact subtraction when the float represents an integer in the signed 64-bit range. If a large exact counter would lose precision, the delta reports `precision_lost`. Missing scope defaults on a schema-1 archive have the same meaning as explicit defaults.
+
 A bidirectional port contributes to both direction counts. A connection can take its resource label from either captured endpoint, including when a neighboring node is outside the scope. Conflicting labels leave the wire unclassified. Read `complete`, `limits_hit` and `unclassified_connections` before interpreting a zero. The optional eligibility flag describes the source's active target selection. Physical connectivity alone cannot establish throughput.
 
 **Where does a node get its resources?** Use the group snapshot to find a selected node, inspect its ports in bulk, then trace one observed resource. Omitting `snapshot_id` on a trace takes a fresh local capture. Specify the same ID when all answers must refer to the baseline.

@@ -255,6 +255,8 @@ func _process(_delta: float) -> bool:
 			windows.get_node("Hack").position.x = 250
 		"delete_frame":
 			windows.get_node("FrameA").queue_free()
+		"inconsistent":
+			source.outputs.erase(right)
 		"disconnect":
 			source.outputs.erase(right)
 			right.input = null
