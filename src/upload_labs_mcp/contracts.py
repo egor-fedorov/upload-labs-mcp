@@ -232,6 +232,13 @@ class Scope(BaseModel):
     include_neighbors: bool = False
     detail: Literal["compact", "detailed"] = "detailed"
 
+    @field_validator("radius", mode="before")
+    @classmethod
+    def integral_radius(cls, value):
+        if type(value) is float and value.is_integer() and abs(value) <= MAX_SAFE_INT:
+            return int(value)
+        return value
+
     @model_validator(mode="after")
     def validate_scope(self):
         if self.radius and not self.node_ids:

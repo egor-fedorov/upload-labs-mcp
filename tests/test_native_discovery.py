@@ -168,6 +168,17 @@ class NativeDiscoveryTests(unittest.TestCase):
                 for report in [fifo, malformed]:
                     self.assertEqual(report["error"]["code"], "invalid_config")
 
+    def test_settings_share_game_port_rules(self):
+        cases = []
+        for i, token in enumerate(["1", "65535", "50.0", "50e0", "0", "65536", "50.5", "true", '"50"']):
+            path = self.home / f"case-{i}.json"
+            path.write_text('{"enabled":true,"port":' + token + "}")
+            cases.append({"env": {"UPLOAD_LABS_MCP_PORT": "43210"}, "explicit": str(path)})
+        results = self.reports(*cases)
+        self.assertEqual([it["port"] for it in results[:4]], [1, 65535, 50, 50])
+        for result in results[4:]:
+            self.assertEqual(result["error"]["code"], "invalid_config")
+
     def test_windows_roaming_registry_and_default_or_invalid_ports(self):
         registry = self.home / "registered"
         apps, _ = game(self.home / "Windows library", "Upload Labs.exe")

@@ -135,7 +135,18 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 self.assertIn("records", await read(client, "get_graph_page"))
                 base = (await read(client, "snapshot", budget="extended"))["data"]
                 ref = base["snapshot_id"]
-                summary = (await read(client, "query_graph", snapshot_id=ref))["data"]
+                summary = (await read(client, "query_graph", snapshot_id=ref, max_nodes=50.0))["data"]
+                for token in ("50", "50.0", "50e0", "50.1"):
+                    raw = json.dumps(
+                        {
+                            "jsonrpc": "2.0",
+                            "id": 20,
+                            "method": "tools/call",
+                            "params": {"name": "query_graph", "arguments": {"max_nodes": "TOKEN"}},
+                        }
+                    )
+                    _, response = await asyncio.to_thread(post, port, raw.replace('"TOKEN"', token))
+                    self.assertEqual(response["result"]["isError"], token == "50.1", response)
                 self.assertEqual(summary["selected_nodes"], base["node_count"])
                 report = await read(client, "diagnose", snapshot_id=ref)
                 self.assertIn("records", report["data"])

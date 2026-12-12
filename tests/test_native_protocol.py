@@ -43,6 +43,30 @@ def native_wire(revision, settings):
 class NativeProtocol(protocol.WireTests):
     wire = staticmethod(native_wire)
 
+    async def test_integral_defaults_and_numbers_round_trip(self):
+        async with native_wire(protocol.MODERN, self.settings) as wire:
+            listing, _ = await wire.request("tools/list", {})
+            for tool in listing["tools"]:
+                if tool["name"] not in {"query_graph", "observe", "snapshot"}:
+                    continue
+                args = {
+                    k: v["default"] for k, v in tool["inputSchema"]["properties"].items() if "default" in v
+                }
+                for key in ("max_nodes", "max_edges", "max_depth", "max_samples", "memory_mib"):
+                    if key in args:
+                        self.assertIs(type(args[key]), int)
+                        args[key] = float(args[key])
+                if tool["name"] == "observe":
+                    args["action"] = "start"
+                args["scope"] = {"radius": 0.0}
+                result, _ = await wire.tool(tool["name"], args)
+                self.assertFalse(result["isError"], result)
+            captures = len(self.methods)
+            for value in (True, "50", 50.1, 1e20):
+                result, _ = await wire.tool("query_graph", {"max_nodes": value})
+                self.assertEqual(result["structuredContent"]["error"]["code"], "bad_request")
+            self.assertEqual(len(self.methods), captures)
+
 
 @unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeSkills(skills.SkillWireTests):

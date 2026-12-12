@@ -1,6 +1,7 @@
 extends RefCounted
 ## One MCP dispatcher for the embedded endpoint and the standalone stdio host.
 
+const Wire := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_wire.gd")
 const JsonSize := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_size.gd")
 const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
 const Jobs := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/jobs.gd")
@@ -22,7 +23,7 @@ var jobs := Jobs.new()
 func configure(analytics: RefCounted, reader: Callable) -> void:
 	service = analytics
 	live = reader
-	catalog = JSON.parse_string(FileAccess.get_file_as_string(CATALOG))
+	catalog = Wire.parse_bytes(FileAccess.get_file_as_bytes(CATALOG)).result
 	for tool in catalog.tools:
 		tools[tool.name] = tool
 
@@ -100,6 +101,8 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 			var args = p.get("arguments", {})
 			if not name_ is String or not tools.has(name_):
 				return failure(id, -32602, "Unknown tool.")
+			if args is Dictionary:
+				args = _integer_arguments(args, tools[name_].inputSchema)
 			if not args is Dictionary or not Schema.accepts(args, tools[name_].inputSchema):
 				return complete(id, _tool_result(domain("bad_request", "Arguments do not match the tool schema.", "input")), modern)
 			var token = meta.get("progressToken")
@@ -119,6 +122,17 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 				result = _tool_result(domain("capture_busy", "The output worker is busy. Retry the request.", "output"))
 			return complete(id, result, modern)
 	return failure(id, -32601, "Method not found.")
+
+static func _integer_arguments(args: Dictionary, schema: Dictionary) -> Dictionary:
+	var result := args.duplicate()
+	for key in args:
+		if schema.properties.get(key, {}).get("type") == "integer":
+			result[key] = Wire.integral(args[key])
+	if args.get("scope") is Dictionary and args.scope.has("radius"):
+		result.scope = args.scope.duplicate()
+		result.scope.radius = Wire.integral(args.scope.radius)
+	return result
+
 
 func _read_resource(id: Variant, uri: Variant, modern: bool) -> Dictionary:
 	if not uri is String:

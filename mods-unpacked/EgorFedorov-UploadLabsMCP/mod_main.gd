@@ -11,6 +11,7 @@ const SettingsPanel := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/ui
 const Http := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/http.gd")
 const RPC := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/rpc.gd")
 const Analytics := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
+const Discovery := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/discovery.gd")
 const Local := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/local.gd")
 const SETTINGS_FILE := "user://upload-labs-mcp.json"
 const PREFERENCES := "TabContainer/Preferences/MarginContainer/SettingsContainer"
@@ -84,26 +85,16 @@ func _ready() -> void:
 		port = initial.to_int()
 	if not FileAccess.file_exists(SETTINGS_FILE):
 		return
-	var parser := JSON.new()
-	var error := parser.parse(FileAccess.get_file_as_string(SETTINGS_FILE))
-	if error != OK or not _valid_settings(parser.data):
+	var settings := Discovery.read_settings(SETTINGS_FILE)
+	if not settings.has("port"):
 		startup_error = "Saved MCP settings could not be read. Apply settings to replace them."
 		push_warning(startup_error)
 		return
-	port = int(parser.data.port)
-	if parser.data.enabled:
+	port = settings.port
+	if settings.enabled:
 		startup_error = _configure(true, port, false)
 		if not startup_error.is_empty():
 			push_warning(startup_error)
-
-
-func _valid_settings(data: Variant) -> bool:
-	if not data is Dictionary or not data.get("enabled") is bool:
-		return false
-	var number = data.get("port")
-	if not (number is float or number is int):
-		return false
-	return number >= 1 and number <= 65535 and number == int(number)
 
 
 func _save_settings(enabled: bool, new_port: int) -> Error:
