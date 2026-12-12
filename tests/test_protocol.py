@@ -240,6 +240,14 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
             self.payload((await wire.tool("observe", {"action": "start", "max_samples": 1}))[0])
             self.assertEqual(self.capture_budgets, ["extended"] * 3 + ["normal"])
 
+    async def test_misplaced_selectors_fail_before_capture(self):
+        async with self.wire(MODERN, self.settings) as wire:
+            for name in ("get_graph", "get_graph_page", "query_graph", "snapshot", "diagnose"):
+                reply, _ = await wire.tool(name, {"category": "hacking"})
+                self.assertEqual(reply["structuredContent"]["error"]["code"], "bad_request")
+                self.assertIn("categories", reply["structuredContent"]["error"]["hint"])
+            self.assertFalse(self.methods)
+
     async def test_legacy_mod_keeps_pages_and_reports_upgrade(self):
         self.legacy = True
         async with self.wire("2025-11-25", self.settings) as wire:

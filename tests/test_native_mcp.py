@@ -80,6 +80,33 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(reference[field], doc[field])
         self.assertEqual(reference["node_count"], len(doc["nodes"]))
 
+    async def test_categories_cannot_silently_expand_to_the_desktop(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        port = free_port()
+        with run_game(project, port):
+            for name in ("on", "empty", "scopes"):
+                await stage(project, name)
+            async with Client(f"http://127.0.0.1:{port}/mcp") as client:
+                for tool, args in (
+                    ("get_graph", {"category": "hacking"}),
+                    ("get_graph_page", {"category": "hacking"}),
+                    ("query_graph", {"category": "hacking"}),
+                    ("query_graph", {"categories": ["hacking"]}),
+                    ("query_graph", {"mode": "summary", "target_id": "x"}),
+                    ("snapshot", {"group_ids": ["x"]}),
+                ):
+                    result = await client.call_tool(tool, args)
+                    self.assertTrue(result.is_error, result)
+                    error = result.structured_content["error"]
+                    self.assertEqual((error["code"], error["stage"]), ("bad_request", "input"))
+                live = await client.call_tool("get_graph", {"categories": ["hacking"]})
+                self.assertEqual(len(live.structured_content["nodes"]), 2)
+                summary = await client.call_tool("query_graph", {"scope": {"categories": ["hacking"]}})
+                self.assertEqual(summary.structured_content["data"]["selected_nodes"], 2)
+                search = await client.call_tool("query_graph", {"mode": "search", "category": "hacking"})
+                self.assertEqual(len(search.structured_content["data"]["records"]), 2)
+
     async def test_native_transports_and_persistent_archive(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
         prepare_game(project)

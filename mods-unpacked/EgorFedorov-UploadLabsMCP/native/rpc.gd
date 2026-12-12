@@ -105,6 +105,9 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 				args = _integer_arguments(args, tools[name_].inputSchema)
 			if not args is Dictionary or not Schema.accepts(args, tools[name_].inputSchema):
 				return complete(id, _tool_result(domain("bad_request", "Arguments do not match the tool schema.", "input")), modern)
+			var hint := _selector_error(name_, args)
+			if not hint.is_empty():
+				return complete(id, _tool_result(domain("bad_request", hint, "input")), modern)
 			var token = meta.get("progressToken")
 			var report: bool = progress.is_valid() and (token is int or token is String) and name_ == "snapshot" and args.get("action", "capture") == "capture"
 			if report:
@@ -122,6 +125,29 @@ func handle(msg: Variant, owner: String, progress := Callable()) -> Dictionary:
 				result = _tool_result(domain("capture_busy", "The output worker is busy. Retry the request.", "output"))
 			return complete(id, result, modern)
 	return failure(id, -32601, "Method not found.")
+
+static func _selector_error(tool: String, args: Dictionary) -> String:
+	if tool in ["get_graph", "get_graph_page"]:
+		if args.get("category") != null or args.get("scope") != null:
+			return 'Use categories=["hacking"] or group_ids on a live graph read.'
+	if tool in ["snapshot", "query_graph", "diagnose", "observe"]:
+		if args.get("categories") != null or args.get("group_ids") != null or (tool != "query_graph" and args.get("category") != null):
+			return 'Put filters in scope, for example scope={"categories":["hacking"]}.'
+	if tool == "query_graph":
+		var mode = args.get("mode", "summary")
+		if args.get("category") != null and mode != "search":
+			return 'Use scope={"categories":["hacking"]} for a subsystem. category filters mode=search only.'
+		for key in ["text", "node_type", "node_id", "target_id", "node_ids", "resource"]:
+			if args.get(key) != null and mode not in SELECTOR_MODES[key]:
+				return "%s requires mode %s." % [key, " or ".join(SELECTOR_MODES[key])]
+	return ""
+
+
+const SELECTOR_MODES := {
+	"text": ["search"], "node_type": ["search"], "node_id": ["trace", "path"],
+	"target_id": ["path"], "node_ids": ["nodes"], "resource": ["resources", "search", "trace", "path"],
+}
+
 
 static func _integer_arguments(args: Dictionary, schema: Dictionary) -> Dictionary:
 	var result := args.duplicate()
