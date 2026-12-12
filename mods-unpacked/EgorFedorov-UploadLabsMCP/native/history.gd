@@ -88,12 +88,14 @@ func drop_owner(owner: String) -> void:
 func snapshot_ref(id: String, entry: Dictionary, fresh: bool = false) -> Dictionary:
 	var value: Dictionary = entry.value
 	var doc: Dictionary = value.doc
+	var evaluated := Time.get_unix_time_from_system()
 	var result := {
 		"snapshot_id": id, "schema_version": 1, "session_id": doc.session_id, "desktop_id": doc.desktop_id,
 		"phase": doc.phase, "tick": doc.tick, "game_version": doc.game_version, "captured_at": doc.captured_at,
 		"monotonic_ms": doc.monotonic_ms, "scope": doc.scope,
 		"source": "imported" if value.imported else ("live_capture" if fresh else "retained"),
-		"age_seconds": maxf(0, Time.get_unix_time_from_system() - value.captured),
+		"evaluated_at": Time.get_datetime_string_from_unix_time(int(evaluated)) + "Z",
+		"age_seconds": maxf(0, evaluated - value.captured),
 		"node_count": doc.nodes.size() - doc.external_node_ids.size(), "external_count": doc.external_node_ids.size(),
 		"connection_count": doc.connections.size(), "expires_in_seconds": maxi(0, int(entry.expires - now())),
 	}

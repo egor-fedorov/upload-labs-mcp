@@ -151,6 +151,12 @@ class GraphPages(unittest.IsolatedAsyncioTestCase):
         async with client_for(self.project, self.port) as self.client:
             await stage(self.project, "hub")
             cursor = (await self.page())["next_cursor"]
+            await stage(self.project, "reboot")
+            await self.fails("cursor_expired", cursor=cursor)
+            await self.fails("scene_loading")
+            await stage(self.project, "desktop_ready")
+            await self.fails("cursor_expired", cursor=cursor)
+            cursor = (await self.page())["next_cursor"]
             await stage(self.project, "expire")
             await self.fails("cursor_expired", cursor=cursor)
             cursor = (await self.page())["next_cursor"]

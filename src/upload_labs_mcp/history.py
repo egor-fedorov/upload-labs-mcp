@@ -245,6 +245,7 @@ class History:
         doc, origin = self.get(key, "snapshot")
         stamp = datetime.fromisoformat(doc["captured_at"].replace("Z", "+00:00"))
         assert stamp.tzinfo is not None  # SnapshotDoc validates the UTC offset.
+        evaluated = datetime.now(timezone.utc)
         return {
             "snapshot_id": key,
             "schema_version": 1,
@@ -258,7 +259,8 @@ class History:
             "monotonic_ms": doc["monotonic_ms"],
             "scope": doc["scope"],
             "source": source or ("imported" if origin == "imported" else "retained"),
-            "age_seconds": max(0.0, (datetime.now(timezone.utc) - stamp).total_seconds()),
+            "evaluated_at": evaluated.isoformat().replace("+00:00", "Z"),
+            "age_seconds": max(0.0, (evaluated - stamp).total_seconds()),
             "node_count": len(doc["nodes"]) - len(doc["external_node_ids"]),
             "external_count": len(doc["external_node_ids"]),
             "connection_count": len(doc["connections"]),

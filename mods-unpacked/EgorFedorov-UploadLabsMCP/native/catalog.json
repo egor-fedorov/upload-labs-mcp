@@ -2398,6 +2398,10 @@
                 "title": "Desktop Id",
                 "type": "string"
               },
+              "evaluated_at": {
+                "title": "Evaluated At",
+                "type": "string"
+              },
               "expires_in_seconds": {
                 "title": "Expires In Seconds",
                 "type": "integer"
@@ -2479,6 +2483,7 @@
               "tick",
               "captured_at",
               "source",
+              "evaluated_at",
               "age_seconds",
               "scope",
               "node_count",
@@ -3203,6 +3208,10 @@
                 "title": "Desktop Id",
                 "type": "string"
               },
+              "evaluated_at": {
+                "title": "Evaluated At",
+                "type": "string"
+              },
               "expires_in_seconds": {
                 "title": "Expires In Seconds",
                 "type": "integer"
@@ -3284,6 +3293,7 @@
               "tick",
               "captured_at",
               "source",
+              "evaluated_at",
               "age_seconds",
               "scope",
               "node_count",

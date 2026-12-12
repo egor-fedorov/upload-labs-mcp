@@ -240,6 +240,20 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
             self.payload((await wire.tool("observe", {"action": "start", "max_samples": 1}))[0])
             self.assertEqual(self.capture_budgets, ["extended"] * 3 + ["normal"])
 
+    async def test_frozen_pages_keep_evaluation_time_after_release(self):
+        async with self.wire(MODERN, self.settings) as wire:
+            first = self.payload((await wire.tool("query_graph", {"mode": "search"}))[0])["data"]
+            ref = first["snapshot"]
+            self.assertTrue(ref["evaluated_at"].endswith("Z"))
+            key = ref["snapshot_id"]
+            self.payload((await wire.tool("snapshot", {"action": "release", "snapshot_id": key}))[0])
+            cursor = {"cursor": first["next_cursor"]}
+            page = self.payload((await wire.tool("query_graph", cursor))[0])
+            self.assertEqual(page["data"]["snapshot"], ref)
+            self.assertEqual(page, self.payload((await wire.tool("query_graph", cursor))[0]))
+            error, _ = await wire.tool("query_graph", {"snapshot_id": key})
+            self.assertEqual(error["structuredContent"]["error"]["code"], "snapshot_expired")
+
     async def test_misplaced_selectors_fail_before_capture(self):
         async with self.wire(MODERN, self.settings) as wire:
             for name in ("get_graph", "get_graph_page", "query_graph", "snapshot", "diagnose"):

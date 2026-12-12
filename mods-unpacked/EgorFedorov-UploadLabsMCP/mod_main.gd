@@ -182,8 +182,8 @@ func _process(_delta: float) -> void:
 		if peer != null:
 			clients.append(Client.new(peer))
 	var now := Time.get_ticks_msec()
-	pager.maintain(get_tree(), now)
 	clock.sync(get_tree())
+	pager.maintain(get_tree(), now, clock.generation)
 	clock.advance_index()
 	captures.deliver(now, clock.desktop_id)
 	if rpc:
@@ -369,7 +369,9 @@ func _handle(request: Dictionary) -> Dictionary:
 		"get_resource_info":
 			return CaptureModel.resource_info(get_tree().root.get_node_or_null("Data"), request.get("resource_id"))
 		"get_graph_page":
-			return pager.page(windows, request)
+			clock.sync(get_tree())
+			pager.maintain(get_tree(), Time.get_ticks_msec(), clock.generation)
+			return pager.page(null if clock.reboot_desktop >= 0 else windows, request)
 		"get_graph", "get_node", "list_groups", "get_filtered_graph", "get_detailed_graph":
 			if windows == null:
 				return _error("scene_loading", "The game desktop is not ready yet.")

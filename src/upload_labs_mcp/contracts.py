@@ -270,6 +270,7 @@ class Reference(Model):
     tick: int
     captured_at: str
     source: Literal["live_capture", "retained", "imported"]
+    evaluated_at: str
     age_seconds: float
     scope: dict
     node_count: int
