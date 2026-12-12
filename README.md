@@ -10,7 +10,7 @@ The latest release includes the in-game server and an optional offline client fo
 
 [![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
 
-[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.3.0 candidate checks](docs/rc-0.3.0.md) · [Changelog](CHANGELOG.md)
+[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.3.0 verification](docs/rc-0.3.0.md) · [Changelog](CHANGELOG.md)
 
 ## Connect your assistant
 
@@ -19,8 +19,6 @@ The latest release includes the in-game server and an optional offline client fo
 3. Ask “Use upload_labs to check the connection and count my hacking nodes.” The assistant can check `get_status()` for `ready` and read the count from `list_groups()`.
 
 For stdio or offline archives, choose **Prepare local client** and **Copy stdio configuration**. For connection diagnostics, choose **Copy doctor command** and run the copied command in a terminal. [Stdio and diagnostics](docs/installation.md#stdio-offline-archives-and-doctor) · [Upgrade from the 0.1.0 Python companion](docs/installation.md#switch-from-the-010-python-companion)
-
-The development branch targets 0.3.0. In 0.2.0 a stalled final observation can hide missed samples. Check timestamps and sample counts before estimating idle frequency. [Changes since the last release](CHANGELOG.md#unreleased)
 
 ## Analyze a subsystem
 
