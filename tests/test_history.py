@@ -272,6 +272,39 @@ class AnalysisRetentionTests(unittest.IsolatedAsyncioTestCase):
 
 
 class WatchTests(unittest.IsolatedAsyncioTestCase):
+    async def test_deadlines_count_each_slot_once(self):
+        for duration, step, cap, times, expected in (
+            (1, 0.25, 4, [1.01], (1, 3)),
+            (60, 2, 30, [*range(2, 56, 2), 60], (28, 2)),
+            (2, 0.25, 10, [0.25, 1.5, 1.75, 2], (4, 4)),
+            (2.1, 0.3, 12, [3], (1, 6)),
+            (60, 1, 2, [70], (1, 1)),
+            (1, 0.25, 10, [0.25, 0.5, 0.75, 1], (4, 0)),
+            (1, 0.25, 10, [0.25], (1, 3)),
+        ):
+            now = 0
+            ticks = iter(range(1, 100))
+
+            async def sleep(_):
+                nonlocal now
+                now = times.pop(0)
+
+            async def capture(scope, budget):
+                nonlocal now
+                if now == 0.25 and not times:
+                    now = 1.5
+                return document(next(ticks))
+
+            watches = Observations(History(clock=lambda: now), capture, lambda _: {"records": []})
+            with patch("upload_labs_mcp.observation.asyncio.sleep", sleep):
+                key = (await watches.start({}, step, duration, cap))["watch_id"]
+                await watches.tasks[key]
+            for findings in (False, True):
+                result = watches.report(key, findings_only=findings)
+                self.assertEqual((result["samples"], result["missed"]), expected)
+                self.assertEqual(result["complete"], not expected[1])
+                self.assertEqual("sample_gaps" in result["limits_hit"], bool(expected[1]))
+
     async def test_cancel_during_start_and_shutdown(self):
         barrier = asyncio.Event()
 

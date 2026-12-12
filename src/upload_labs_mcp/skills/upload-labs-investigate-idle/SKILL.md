@@ -7,4 +7,4 @@ Resolve the node ID on the player's current desktop. Capture `scope={"node_ids":
 
 For a question about persistence, start `observe(action="start", scope=…, interval_seconds=2, duration_seconds=60, max_samples=30)`, adjusting the window to the player's question. Keep the watch ID in the same MCP session. Read it with `observe(action="read", watch_id=…)` and retrieve the findings with `diagnose(watch_id=…)`. Stop the watch if the player ends the investigation early.
 
-Report the observation interval, successful samples, missed samples and counts of observed idle, running and paused states. Explain any unobserved intervals and identify a check the player can perform on the suspected node.
+Report the observation interval, successful samples, missed samples and counts of observed idle, running and paused states. Check `complete`, `limits_hit` and the first and last sample times. Counts describe sampled states only. Never extrapolate an idle time fraction across gaps. Explain any unobserved intervals and identify a check the player can perform on the suspected node.

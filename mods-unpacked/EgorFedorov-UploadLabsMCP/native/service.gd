@@ -42,6 +42,7 @@ var live: Callable
 var snapshot_schema := {}
 var requests := []
 var watches := {}
+var watch_clock: Callable = History.now
 var next_sweep := 0.0
 var closed := false
 
@@ -354,13 +355,13 @@ func _observe(args: Dictionary, request: Request) -> Dictionary:
 			return _bad("Use a 0.25–600 s interval, up to 600 s, 1–600 samples and 1–64 MiB.")
 		if watches.size() >= MAX_WATCHES:
 			return Model.failure("capacity_exceeded", "observation", "Four observations are already active.")
-		var start := History.now()
+		var start: float = watch_clock.call()
 		var first_read := Request.new(request.owner)
 		var state := {
 			"status": "running", "reason": null, "samples": 0, "missed": 0, "ticks": {}, "context": null,
 			"scope": scope_.result, "interval_seconds": interval, "duration_seconds": duration,
 			"max_samples": samples, "memory_limit_bytes": mib * 1024 * 1024, "rows": [],
-			"started": start, "due": start + interval, "inflight": first_read, "owner": request.owner,
+			"started": start, "inflight": first_read, "owner": request.owner,
 		}
 		var handle := history.put(request.owner, "watch", state, Model.charge(state), INF, request.pending)
 		if handle.has("error"):
@@ -390,7 +391,7 @@ func _report(id: Variant, request: Request, findings: bool) -> Dictionary:
 		return found
 	var state: Dictionary = found.result.value
 	var details := Observation.info(id, state)
-	details.elapsed_seconds = state.get("finished", History.now()) - state.started
+	details.elapsed_seconds = state.get("finished", watch_clock.call()) - state.started
 	# Rows never change once appended. A shallow array copy pins the report's cutoff.
 	var report := await _run(Observation.report.bind(details, state.rows.duplicate(), findings), request)
 	if report.has("error"):
@@ -404,10 +405,10 @@ func _finish(id: String, state: Dictionary, reason: String) -> void:
 	watches.erase(id)
 	state.status = "stopped"
 	state.reason = reason
-	state.finished = History.now()
+	state.finished = watch_clock.call()
 	state.inflight = null
 	if history.entries.has(id):
-		history.entries[id].expires = state.finished + History.TTL
+		history.entries[id].expires = History.now() + History.TTL
 
 
 func _append(id: String, state: Dictionary, row: Dictionary, bytes: int) -> bool:
@@ -426,9 +427,26 @@ func _gap(id: String, state: Dictionary, row: Dictionary, missed: int = 1) -> vo
 	_append(id, state, row, Model.charge(row) + 128)
 
 
+func _missed_slots(id: String, state: Dictionary, elapsed: float) -> void:
+	var slots := Observation.elapsed_slots(elapsed, state.duration_seconds, state.interval_seconds, state.max_samples)
+	var skipped: int = slots - state.samples - state.missed
+	if skipped > 0:
+		_gap(id, state, {"reason": "deadline_missed", "intervals": skipped, "at_seconds": elapsed}, skipped)
+
+
+func _expired(id: String, state: Dictionary, now: float) -> bool:
+	if now < state.started + state.duration_seconds:
+		return false
+	if state.inflight != null:
+		state.inflight.cancel()
+	_missed_slots(id, state, maxf(state.duration_seconds, now - state.started))
+	_finish(id, state, "duration")
+	return true
+
+
 func _sample(id: String, state: Dictionary, request: Request) -> void:
 	var checked := await _capture(state.scope, "normal", request)
-	if not watches.has(id) or request.is_cancelled():
+	if not watches.has(id) or request.is_cancelled() or _expired(id, state, watch_clock.call()):
 		return
 	if not checked.has("error"):
 		var doc: Dictionary = checked.result.doc
@@ -441,7 +459,7 @@ func _sample(id: String, state: Dictionary, request: Request) -> void:
 			_gap(id, state, {"reason": "duplicate_tick", "tick": doc.tick})
 		else:
 			var sampled := await _run(Observation.sample.bind(doc), request)
-			if not watches.has(id) or request.is_cancelled():
+			if not watches.has(id) or request.is_cancelled() or _expired(id, state, watch_clock.call()):
 				return
 			if sampled.has("error"):
 				checked = sampled
@@ -450,14 +468,13 @@ func _sample(id: String, state: Dictionary, request: Request) -> void:
 				state.ticks[doc.tick] = true
 	if checked.has("error"):
 		var code: String = checked.error.code
-		_gap(id, state, {"at_seconds": History.now() - state.started, "reason": code})
+		_gap(id, state, {"at_seconds": float(watch_clock.call()) - state.started, "reason": code})
 		if code not in ["capture_budget_exceeded", "capture_busy", "timeout"]:
 			_finish(id, state, code)
 	state.inflight = null
 	if state.samples + state.missed >= state.max_samples:
 		_finish(id, state, "sample_limit")
-	elif History.now() >= state.started + state.duration_seconds:
-		_finish(id, state, "duration")
+
 
 
 func pump() -> void:
@@ -468,25 +485,19 @@ func pump() -> void:
 	if now >= next_sweep:
 		history.sweep()
 		next_sweep = now + 1.0
+	now = watch_clock.call()
 	for id in watches.keys():
 		var state: Dictionary = watches[id]
-		if now >= state.started + state.duration_seconds:
-			if state.inflight != null:
-				state.inflight.cancel()
-				_gap(id, state, {"reason": "sample_deadline", "at_seconds": now - state.started})
-			_finish(id, state, "duration")
+		if _expired(id, state, now) or state.inflight != null:
 			continue
-		if state.inflight != null or now < state.due:
+		var elapsed: float = now - state.started
+		if elapsed < (state.samples + state.missed) * state.interval_seconds:
 			continue
-		var skipped := mini(floori((now - state.due) / state.interval_seconds), state.max_samples - state.samples - state.missed)
-		if skipped > 0:
-			_gap(id, state, {"reason": "deadline_missed", "intervals": skipped, "at_seconds": now - state.started}, skipped)
-			state.due += skipped * state.interval_seconds
+		_missed_slots(id, state, elapsed)
 		if state.samples + state.missed >= state.max_samples:
 			_finish(id, state, "sample_limit")
 		if not watches.has(id):
 			continue
-		state.due += state.interval_seconds
 		var request := Request.new(state.owner)
 		state.inflight = request
 		_sample(id, state, request)

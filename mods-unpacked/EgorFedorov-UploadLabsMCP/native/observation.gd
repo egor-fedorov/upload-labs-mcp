@@ -6,6 +6,15 @@ const Values := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/an
 const Model := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/history_model.gd")
 
 
+# Number of slots whose entire opportunity has passed. The endpoint is exclusive.
+static func elapsed_slots(elapsed: float, duration: float, interval: float, cap: int) -> int:
+	if elapsed < duration:
+		return mini(cap, floori(elapsed / interval))
+	# Ignore binary rounding noise at a decimal boundary such as 2.1 / 0.3.
+	var ratio := duration / interval
+	return mini(cap, maxi(1, ceili(ratio - 1e-12)))
+
+
 static func info(id: String, state: Dictionary) -> Dictionary:
 	return {
 		"watch_id": id, "status": state.status, "reason": state.reason, "samples": state.samples,
