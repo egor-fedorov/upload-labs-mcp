@@ -167,6 +167,7 @@
       },
       "description": "Report availability, offline reason, component versions and graph capabilities.",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "title": "get_statusArguments",
         "type": "object"
@@ -316,6 +317,7 @@
       },
       "description": "Discover category IDs with live node counts and player Node Group IDs and names.",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {},
         "title": "list_groupsArguments",
         "type": "object"
@@ -450,6 +452,7 @@
       },
       "description": "Read live nodes and directed connections in one frame. Use snapshot for post-tick analysis.\n\nFor a subsystem, pass categories such as [\"hacking\"]. Discover IDs with list_groups.\nEach list selects a union. Passing both selects the intersection. To see incoming\nand outgoing cross-group connections, enable include_neighbors. external_node_ids\nidentifies those extra nodes. This option requires a selector. Call get_graph()\nfor the whole desktop. For a large selection, use get_graph_page.\n\nSet include_ports=True with a selector to read pause state, port resources,\nsource/targets and count/production/required for all selected nodes in one\ncall. External neighbors stay summaries. A null measurement is unavailable.\n",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "categories": {
             "anyOf": [
@@ -999,6 +1002,7 @@
       },
       "description": "Read a large graph in bounded pages of node, port and link records.\n\nStart with categories=[\"hacking\"], group_ids, or no filters for all nodes. Membership is\nfixed at the start. Each node and its links are sampled when visited. A\nconnection points from an output to an input. A port_target records an\noutgoing link outside a selection when external neighbors are omitted.\nContinue with the returned next_cursor alone. Stop when it is null.\nCursors expire after two idle minutes or a desktop change.\n",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "categories": {
             "anyOf": [
@@ -1711,6 +1715,7 @@
       },
       "description": "Inspect one node by ID from get_graph, including its ports, neighbors and metrics.\n\nA port's source feeds it and its targets receive from it. Count, production and\nrequired are raw in-game measurements. A null measurement is unavailable.\n",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "node_id": {
             "title": "Node Id",
@@ -2261,6 +2266,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "action": {
             "default": "capture",
@@ -2536,6 +2542,7 @@
       },
       "description": "Find saved baselines by a case-insensitive name fragment, newest save first, even offline.\nPass a cursor alone to continue, or open a returned archive_id with snapshot(action=\"open\").\n",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "cursor": {
             "anyOf": [
@@ -2817,6 +2824,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "capture_budget": {
             "anyOf": [
@@ -3560,6 +3568,7 @@
       },
       "description": "Compare a baseline with a compatible snapshot or capture its current scope again.\nReports topology, group membership, settings, measurements and diagnostic changes.\nA manual capture of the current scope accepts capture_budget.\n",
       "inputSchema": {
+        "additionalProperties": false,
         "properties": {
           "after": {
             "anyOf": [
@@ -3837,6 +3846,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "action": {
             "enum": [
@@ -4121,6 +4131,7 @@
             "type": "object"
           }
         },
+        "additionalProperties": false,
         "properties": {
           "before": {
             "anyOf": [

@@ -516,6 +516,7 @@ func _drop(id: String) -> void:
 func discard_delivery(delivery: Dictionary) -> void:
 	for handle in delivery.get("pending", []):
 		_drop(handle)
+	delivery.erase("pending")
 
 
 func cancel_request(owner: String, id: Variant) -> void:

@@ -26,7 +26,7 @@ static func context(snapshot: Dictionary) -> Dictionary:
 
 static func compatible(before: Dictionary, after: Dictionary) -> Dictionary:
 	for key in ["session_id", "desktop_id"]:
-		if not before.get(key) or before[key] != after.get(key):
+		if not before.get(key) or not same(before[key], after.get(key)):
 			return failure("stale_session", "Snapshots have different or missing %s." % key)
 	for key in ["schema_version", "phase", "game_version"]:
 		if not same(before.get(key), after.get(key)):

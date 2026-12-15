@@ -11,10 +11,14 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from pinned_godot import GODOT_VERSION, editor
+
 ROOT = Path(__file__).resolve().parents[1]
 MOD = Path("mods-unpacked/EgorFedorov-UploadLabsMCP")
 RUNTIME_SUFFIXES = {".gd", ".gdshader", ".tscn", ".tres", ".json", ".svg", ".png", ".uid", ".md"}
-GODOT_VERSION = "4.7.2"
+# Changing these installed files requires a new client_installer.gd directory suffix
+# and a migration plan for registrations pointing at the immutable v1 launcher.
+V1_RUNTIME_SHA256 = "d17d47b4b14ac51fbaad1e8cf13ea4f8ba34dbf15c29790c88d67ea0fd77da0d"
 TPZ_SHA256 = "f298490b8d44d934be425a5a65a51bf15f422428b229a06a6e11d9ffea248011"
 TEMPLATE_URL = (
     "https://github.com/godotengine/godot-builds/releases/download/"
@@ -89,9 +93,6 @@ def pack_program(work: Path, files: dict[str, str], name: str, godot: str) -> Pa
         "XDG_CACHE_HOME": str(work / "cache"),
         "APPDATA": str(work / "data"),
     }
-    version = subprocess.check_output([godot, "--version"], env=env, text=True).strip()
-    if not version.startswith(GODOT_VERSION + ".stable."):
-        raise ValueError(f"Expected Godot {GODOT_VERSION}.stable, found {version}.")
     output = work / name
     subprocess.run(
         [
@@ -113,7 +114,8 @@ def pack_program(work: Path, files: dict[str, str], name: str, godot: str) -> Pa
     return output
 
 
-def build(target: Path, templates: Path, godot: str = "godot") -> None:
+def build(target: Path, templates: Path, godot: str | None = None) -> None:
+    godot = editor(godot)
     sources = runtime_sources()
     target.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
@@ -150,6 +152,11 @@ def build(target: Path, templates: Path, godot: str = "godot") -> None:
                 name: {"size": path.stat().st_size, "sha256": digest(path)} for name, path in payload.items()
             },
         }
+        fixed = {name: info for name, info in catalog["files"].items() if name != "program.bin"}
+        if hashlib.sha256(json.dumps(fixed, sort_keys=True).encode()).hexdigest() != V1_RUNTIME_SHA256:
+            raise ValueError(
+                "The installed v1 runtime changed. Migrate the client directory before shipping."
+            )
         descriptor = work / "bundle.json"
         descriptor.write_bytes(json.dumps(catalog, indent=2, sort_keys=True).encode() + b"\n")
         sources[MOD / "LICENSE"] = ROOT / "LICENSE"
@@ -173,7 +180,7 @@ def add_build_args(parser: argparse.ArgumentParser) -> None:
         required=True,
         help=f"Official {GODOT_VERSION} TPZ or its extracted templates directory.",
     )
-    parser.add_argument("--godot", default="godot", help="Path to the matching Godot editor executable.")
+    parser.add_argument("--godot", help="Path to the matching Godot editor executable.")
 
 
 if __name__ == "__main__":

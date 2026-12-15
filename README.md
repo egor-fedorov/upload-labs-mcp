@@ -10,7 +10,7 @@ The latest release includes the in-game server and an optional offline client fo
 
 [![The comparison identifies the missing wire from Build Infection to Spread Infection](docs/media/compare-rebuild.gif)](docs/media/README.md)
 
-[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.3.0 verification](docs/rc-0.3.0.md) · [Changelog](CHANGELOG.md)
+[Installation and troubleshooting](docs/installation.md) · [Analysis guide and API](docs/analysis.md) · [Performance](docs/performance.md) · [0.3.1 verification](docs/rc-0.3.1.md) · [Changelog](CHANGELOG.md)
 
 ## Connect your assistant
 
@@ -30,11 +30,11 @@ For stdio or offline archives, choose **Prepare local client** and **Copy stdio 
 | “Watch this node for the next minute. How often is it idle?” | Sample its processing state, pause state and stock movement, then report the observations and any gaps. |
 | “What processor upgrade can I afford?” | Read the next component price, currency and nominal clock gain for supported processors, optionally within a spending limit. |
 
-For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":True})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose` or `compare_snapshots`. [Worked examples](docs/analysis.md#worked-examples)
+For a retained baseline call `snapshot(scope={"categories":["hacking"],"include_neighbors":true})`. Pass its `data.snapshot_id` to `query_graph`, `diagnose` or `compare_snapshots`. [Worked examples](docs/analysis.md#worked-examples)
 
 ### Use a guided workflow
 
-Both transports serve the same three Agent Skills and MCP prompts. Choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. The standalone client can read skills and analyze saved snapshots after the game exits. [Skill sources](src/upload_labs_mcp/skills)
+Both transports serve the same three Agent Skills and MCP prompts. Choose `inspect_resources(category)`, `investigate_idle(node_id)` or `compare_rebuild(category)`. The standalone client can read skills and analyze saved snapshots after the game exits. [Skill sources](skills)
 
 ## Reading the desktop
 
@@ -44,15 +44,15 @@ Use `get_graph(categories=["hacking"])` to inspect the hacking subsystem. Call `
 | --- | --- |
 | `list_groups()` | `categories` lists each category ID and its live `node_count`, including zero. `node_groups` lists frame IDs and display names. |
 | `get_graph(categories=["hacking", "research"])` | Nodes in either category and connections whose endpoints both belong to the selection. Isolated nodes are included. |
-| `get_graph(categories=["hacking"], include_ports=True)` | Each selected node's pause state and full port details in a single game frame. Use this to inspect an entire subsystem without looking up every node separately. |
+| `get_graph(categories=["hacking"], include_ports=true)` | Each selected node's pause state and full port details in a single game frame. Use this to inspect an entire subsystem without looking up every node separately. |
 | `get_graph(group_ids=["…"], categories=["hacking"])` | Hacking nodes inside the specified frames. Pass just `group_ids` for all their members. Overlapping frames contribute each node once. |
-| `get_graph(categories=["hacking"], include_neighbors=True)` | Also includes directly connected suppliers and consumers outside the selection. Their IDs appear in `external_node_ids`. |
+| `get_graph(categories=["hacking"], include_neighbors=true)` | Also includes directly connected suppliers and consumers outside the selection. Their IDs appear in `external_node_ids`. |
 | `get_graph()` | The full desktop. Each node has an `id`, display `name`, `type` and `category`. Each connection runs from an output (`from`) to an input (`to`). Both endpoints contain a `node_id` and a `port_id`. |
-| `get_graph_page(categories=["hacking"], include_ports=True)` | One page of records and a `next_cursor`. Omit the selectors to read the entire desktop in pages, including port details if requested. |
+| `get_graph_page(categories=["hacking"], include_ports=true)` | One page of records and a `next_cursor`. Omit the selectors to read the entire desktop in pages, including port details if requested. |
 | `get_node(node_id)` | One node's ports, resources, upstream `source`, downstream `targets`, and raw in-game `count`, `production` and `required`. An unavailable measurement is `null`. |
 | `get_status()` | `offline`, `loading` or `ready`, plus game, mod and MCP server versions. The bundled stdio client can report offline status after the game exits. `supports_graph_filters` is `true` on a compatible mod, `false` on a legacy mod, and `null` while offline. An offline `reason` of `disabled` comes from saved preferences. `not_listening` means the TCP connection was refused. |
 
-Port details include the resource, current count, production, required amount, and connected source and target IDs. Measurements use the game's raw values. A zero is a measured value and `null` means the measurement is unavailable. Port endpoints can refer to nodes outside your selection. Include `include_neighbors=True` to resolve their names and types in the same response. To check compatibility, look for `supports_graph_ports: true` in `get_status()`.
+Port details include the resource, current count, production, required amount, and connected source and target IDs. Measurements use the game's raw values. A zero is a measured value and `null` means the measurement is unavailable. Port endpoints can refer to nodes outside your selection. Include `include_neighbors=true` to resolve their names and types in the same response. To check compatibility, look for `supports_graph_ports: true` in `get_status()`.
 
 The game supplies category IDs, including those registered by other mods. Nodes without a category appear under `uncategorized`. Each query reads current frame membership. Two frames can have the same name, so pass their IDs from `list_groups()`. Each supplied selector list must contain at least one ID. A known category with zero placed nodes returns an empty graph.
 
@@ -82,9 +82,9 @@ Each UTF-8 JSON page fits within 16 KiB, including its cursor. The bridge also b
 
 | Record kind | Contents |
 | --- | --- |
-| `node` | Selected node with its ID, name, type and category. Includes `paused` when `include_ports=True`. |
+| `node` | Selected node with its ID, name, type and category. Includes `paused` when `include_ports=true`. |
 | `port` | Identified by `node_id` and port `id`. Includes name, direction, resource, input `source`, and raw `count`, `production` and `required`. |
-| `connection` | One directed `from` → `to` pair of node and port IDs. With `include_neighbors=True`, connections can cross the selection boundary in either direction. |
+| `connection` | One directed `from` → `to` pair of node and port IDs. With `include_neighbors=true`, connections can cross the selection boundary in either direction. |
 | `external_node` | Summary of a directly connected node outside the selection. Each appears once when neighbors are requested. |
 | `port_target` | An outgoing target outside the selection when ports are requested and neighbors are omitted. Collect destinations from both `connection` and `port_target` by source endpoint to rebuild a port's `targets`. |
 
@@ -92,9 +92,11 @@ Pass only the cursor to continue. Retrying the most recently used cursor returns
 
 ## Development and verification
 
-Install Godot 4.7.2 and use `uv sync --locked` for the Python reference implementation, SDK clients and test tools. The player-facing build runs GDScript in the game and in export templates embedded in the same ZIP.
+The in-game endpoint and optional stdio client share the Godot implementation. Python runs build scripts and checks. The installer below verifies Godot 4.7.2 and places it under `build/godot/` in this checkout. You can also set `GODOT_BIN` to an existing matching editor.
 
 ```bash
+uv sync --locked
+uv run --locked python scripts/pinned_godot.py
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked ty check
@@ -102,4 +104,4 @@ uv run --locked python scripts/generate_native_contract.py --check
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-Build the ZIP from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Release verification](docs/rc-0.3.0.md)
+Build the ZIP from the pinned export templates and verify the resulting archive on both operating systems. [Contributing](CONTRIBUTING.md) · [Release verification](docs/rc-0.3.1.md)

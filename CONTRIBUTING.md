@@ -4,25 +4,35 @@ Use the bug, feature or skill form to describe a problem in terms a player can r
 
 ## Develop and test
 
-From the checkout, install Python 3.11 or newer, uv and Godot 4.7.2 (available as `godot` on PATH). Run the checks used by CI.
+Install Python 3.11 or newer and uv. The editor installer verifies an official Godot 4.7.2 download for Linux or Windows x86-64. The build and tests look for `GODOT_BIN`, then the project-local editor, then `godot` on PATH. The export templates require a matching pack writer. A newer system editor can coexist with the pinned copy.
 
 ```bash
 uv sync --locked
+uv run --locked python scripts/pinned_godot.py
+uv run --locked python scripts/generate_native_contract.py --check
 uv run --locked ruff check .
 uv run --locked ruff format --check .
 uv run --locked ty check
+uv run --locked ty check --python-platform win32
 uv run --locked python -m unittest discover -s tests -v
 ```
 
-For dependency changes, update `pyproject.toml`, run `uv lock` and include the lockfile in the PR. The integration suite launches headless Godot on a disposable desktop and exercises embedded HTTP and native stdio alongside the Python reference server. Each test uses its own settings and archive directory.
+For dependency changes, update `pyproject.toml`, run `uv lock` and include the lockfile in the PR. The integration suite launches headless Godot on a disposable desktop and exercises embedded HTTP and native stdio through SDK clients and raw protocol tests. Each test uses its own settings and archive directory.
 
-For an analytical change, include a small example with a known answer. A resource crossing the group boundary should identify the two physical ports. A compact snapshot can leave the resource unknown. New claims about game mechanics need a reproducible observation in the supported build. Game adapter and packaging changes also need a check against the built Workshop ZIP and its packaged native clients. [Analysis contract](docs/analysis.md) · [Game adapter](docs/game-adapter.md) · [Candidate verification](docs/rc-0.3.0.md)
+### Source of truth
+
+- Edit tool metadata and schema roots under [contracts](contracts/). Shared definitions live in `definitions.json`. Run `uv run --locked python scripts/generate_native_contract.py` and commit the regenerated `native/catalog.json` and `native/snapshot.schema.json`. Each schema gets the local definitions it references.
+- The HTTP and stdio transports call the same GDScript dispatcher. The [historical embedded transport experiment](https://github.com/egor-fedorov/upload-labs-mcp/tree/v0.3.0/experiments/embedded-mcp) and Python reference implementation remain available at the old tag. The tooling environment has no server entry point.
+- [Frozen test data](tests/fixtures/) includes 179 independent reference results and a legacy archive. Compare intentional API changes with the published behavior. Add explicit assertions for new behavior and explain any revised expectation in the PR.
+- The versioned client directory keeps the runtime and bootstrap immutable across program updates. A change to the pinned runtime digest requires a new directory suffix, registration migration instructions and upgrade and rollback tests.
+
+For an analytical change, include a small example with a known answer. A resource crossing the group boundary should identify the two physical ports. A compact snapshot can leave the resource unknown. New claims about game mechanics need a reproducible observation in the supported build. Game adapter and packaging changes also need a check against the built Workshop ZIP and its packaged native clients. [Analysis contract](docs/analysis.md) · [Game adapter](docs/game-adapter.md) · [Candidate verification](docs/rc-0.3.1.md)
 
 ## Contribute a skill
 
-Choose a player question that requires several tool calls or a non-obvious interpretation. Add an English `SKILL.md` under `src/upload_labs_mcp/skills/<name>/`. Use a lowercase, hyphenated name matching the directory and a frontmatter description that explains when to use it. Describe how to select the scope, obtain evidence, and handle an incomplete result. Keep node and archive IDs in examples as inputs the assistant obtains at runtime.
+Choose a player question that requires several tool calls or a non-obvious interpretation. Add an English `SKILL.md` under `skills/<name>/`. Use a lowercase, hyphenated name matching the directory and a frontmatter description that explains when to use it. Describe how to select the scope, obtain evidence, and handle an incomplete result. Keep node and archive IDs in examples as inputs the assistant obtains at runtime.
 
-Exercise the workflow against a small desktop or archived snapshot. Include the player's question, the expected answer and the evidence in the PR. Run `uv run python scripts/generate_native_contract.py` and verify that both native transports list the skill and serve its exact bytes. [Bundled skills](src/upload_labs_mcp/skills)
+Exercise the workflow against a small desktop or archived snapshot. Include the player's question, the expected answer and the evidence in the PR. Run `uv run python scripts/generate_native_contract.py` and verify that both native transports list the skill and serve its exact bytes. [Bundled skills](skills)
 
 ## Submit a change
 

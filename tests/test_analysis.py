@@ -3,69 +3,8 @@
 import copy
 import unittest
 
-from upload_labs_mcp.analysis import AnalysisError, GraphIndex, compare_data, diagnose_data, query_graph_data
-from upload_labs_mcp.history import History
-
-
-def ref(node, port):
-    return {"node_id": node, "port_id": port}
-
-
-def game_node(key):
-    return {
-        "id": key,
-        "name": f"Node {key}",
-        "type": "process",
-        "category": "field",
-        "ports": [],
-        "paused": False,
-    }
-
-
-def port(node, key, direction, resource="chips"):
-    for existing in node["ports"]:
-        if existing["id"] == key:
-            return existing
-    result = {
-        "id": key,
-        "name": key,
-        "direction": direction,
-        "resource": resource,
-        "source": None,
-        "targets": [],
-        "count": 0,
-        "production": None,
-        "required": None,
-    }
-    node["ports"].append(result)
-    return result
-
-
-def make_graph(keys, edges=(), external=()):
-    nodes = {key: game_node(key) for key in keys}
-    wires = []
-    for src, out, dst, inp in edges:
-        sender, receiver = port(nodes[src], out, "output"), port(nodes[dst], inp, "input")
-        a, b = ref(src, out), ref(dst, inp)
-        sender["targets"].append(b)
-        receiver["source"] = a
-        wires.append({"from": a, "to": b})
-    return {
-        "schema_version": 1,
-        "game_version": "3.0.16",
-        "scope": {"categories": ["field"], "include_neighbors": True},
-        "session_id": "game",
-        "desktop_id": "desktop",
-        "snapshot_id": "baseline",
-        "tick": 15,
-        "monotonic_ms": 1000,
-        "captured_at": "2026-12-01T10:00:00Z",
-        "phase": "post_tick",
-        "nodes": list(nodes.values()),
-        "external_node_ids": list(external),
-        "connections": wires,
-        "groups": [],
-    }
+from analysis_runner import AnalysisError, compare_data, diagnose_data, query_graph_data
+from graph_fixtures import game_node, make_graph, port, ref
 
 
 def records(data, kind):
@@ -90,10 +29,9 @@ class GraphQueries(unittest.TestCase):
             ],
             external=["I"],
         )
-        self.index = GraphIndex(self.graph)
 
     def query(self, mode, **kwargs):
-        return query_graph_data(self.graph, mode, index=self.index, **kwargs)
+        return query_graph_data(self.graph, mode, **kwargs)
 
     def test_components_and_directional_topology(self):
         result = self.query("topology")
@@ -132,8 +70,8 @@ class GraphQueries(unittest.TestCase):
         self.assertEqual(len(records(batch, "port_target")), 1)
         self.assertIn("max_edges", batch["limits_hit"])
         self.assertNotIn("targets", records(batch, "port")[0])
-        self.index.nodes["B"]["kind"] = "custom"
-        self.index.nodes["B"]["ports"][0].update(kind="custom", node_id="A")
+        self.graph["nodes"][1]["kind"] = "custom"
+        self.graph["nodes"][1]["ports"][0].update(kind="custom", node_id="A")
         extended = self.query("nodes", node_ids=["B"])
         self.assertEqual(records(extended, "node")[0]["id"], "B")
         self.assertEqual(records(extended, "port")[0]["node_id"], "B")
@@ -181,7 +119,7 @@ class GraphQueries(unittest.TestCase):
         with self.assertRaisesRegex(AnalysisError, "outside this snapshot"):
             self.query("nodes", node_ids=["missing"])
         with self.assertRaisesRegex(AnalysisError, "another snapshot"):
-            query_graph_data(self.graph.copy(), "summary", index=self.index)
+            query_graph_data(self.graph.copy(), "summary", stale=True)
         subset = self.query("trace", node_id="B", direction="downstream", max_nodes=1)
         self.assertFalse(subset["complete"])
         self.assertLessEqual(subset["visited_nodes"], 1)
@@ -273,17 +211,10 @@ class ResourceMaps(unittest.TestCase):
         self.assertEqual(compact["limits_hit"], ["ports_not_captured", "unknown_resource"])
         self.assertEqual(compact["unclassified_connections"], 2)
 
-    def test_many_wires_continue_from_retained_page(self):
+    def test_many_resource_wires_are_reported(self):
         graph = make_graph("AX", [("A", "o", "X", f"in{i}") for i in range(120)], external=["X"])
         data = query_graph_data(graph, "resources", resource="chips")
-        store = History()
-        page = store.page(data)
-        self.assertIsNotNone(page["next_cursor"])
-        combined = list(page["records"])
-        while cursor := page["next_cursor"]:
-            page = store.page(cursor=cursor)
-            combined.extend(page["records"])
-        self.assertEqual(combined, data["records"])
+        self.assertEqual(len(records(data, "connection")), 120)
 
 
 class SnapshotComparisons(unittest.TestCase):

@@ -7,7 +7,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 from build_mod import MOD, ROOT, digest
-from check_pypi_wheel import check_checksum, reviewed_artifacts
+from release_checks import check_checksum, reviewed_artifacts
 
 ITEM_ID = "3852842754"
 

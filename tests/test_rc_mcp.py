@@ -1,6 +1,5 @@
 import asyncio
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,7 +7,6 @@ from pathlib import Path
 from test_integration import client_for, free_port, prepare_game, run_game, stage
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot")
 class DesktopAnalytics(unittest.IsolatedAsyncioTestCase):
     async def test_rebuild_history_and_explanation(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))

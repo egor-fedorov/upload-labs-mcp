@@ -6,7 +6,8 @@ import os
 import time
 from contextlib import asynccontextmanager
 
-from test_integration import CLI
+from support import stdio_command
+from test_integration import client_env
 
 
 class Client:
@@ -40,15 +41,13 @@ class Client:
 @asynccontextmanager
 async def stdio(project, port):
     process = await asyncio.create_subprocess_exec(
-        str(CLI),
+        *stdio_command(project),
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
         limit=1024 * 1024,
         env={
             **os.environ,
-            "XDG_DATA_HOME": str(project),
-            "UPLOAD_LABS_MCP_PORT": str(port),
-            "UPLOAD_LABS_MCP_STEAM_ROOT": str(project / "Steam"),
+            **client_env(project, port),
         },
     )
     client = Client(process)

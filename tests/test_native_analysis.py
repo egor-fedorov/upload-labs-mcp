@@ -2,20 +2,14 @@
 
 import copy
 import json
-import os
 import random
-import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
-from test_analysis import game_node, make_graph, port, ref
-
-from upload_labs_mcp.analysis import AnalysisError, GraphIndex, compare_data, diagnose_data, query_graph_data
+from analysis_runner import run_cases
+from graph_fixtures import game_node, make_graph, port, ref
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD = Path("mods-unpacked/EgorFedorov-UploadLabsMCP/native")
 
 
 def fixtures():
@@ -244,61 +238,12 @@ def fixtures():
     return docs, cases
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
 class NativeAnalysis(unittest.TestCase):
-    def test_worker_matches_python_oracle(self):
+    def test_worker_matches_frozen_reference(self):
         docs, cases = fixtures()
-        with tempfile.TemporaryDirectory() as temp:
-            path = Path(temp)
-            (path / "project.godot").write_text(
-                'config_version=5\n[application]\nconfig/name="NativeAnalysis"\n'
-            )
-            native = path / MOD
-            native.mkdir(parents=True)
-            for script in [
-                *(ROOT / MOD).glob("analysis*.gd"),
-                ROOT / MOD / "graph_index.gd",
-                ROOT / MOD / "json_wire.gd",
-                ROOT / MOD / "history_model.gd",
-                ROOT / MOD / "schema.gd",
-                ROOT / MOD / "json_size.gd",
-            ]:
-                shutil.copy(script, native)
-            shutil.copy(ROOT / "tests/native_analysis_fixture.gd", path)
-            (path / "docs.jsonl").write_text("".join(json.dumps(doc) + "\n" for doc in docs))
-            (path / "cases.json").write_text(json.dumps(cases))
-            run = subprocess.run(
-                ["godot", "--headless", "--path", temp, "--script", "native_analysis_fixture.gd"],
-                capture_output=True,
-                text=True,
-                timeout=60,
-                env={**os.environ, "XDG_DATA_HOME": temp},
-            )
-            logs = run.stdout + run.stderr
-            self.assertEqual(run.returncode, 0, logs)
-            self.assertNotIn("SCRIPT ERROR", logs)
-            results = json.loads((path / "out.json").read_text(encoding="utf-8"))["results"]
-        self.assertEqual(len(results), len(cases))
-        for case, actual in zip(cases, results, strict=True):
+        expected = (ROOT / "tests/fixtures/analysis-v0.3.0.jsonl").read_text(encoding="utf-8").splitlines()
+        results = run_cases(docs, cases)
+        self.assertEqual((len(docs), len(cases)), (48, 179))
+        for case, actual, line in zip(cases, results, expected, strict=True):
             with self.subTest(case=case):
-                doc = docs[case["doc"]]
-                before = docs[case["before"]] if "before" in case else None
-                try:
-                    if case["op"] == "query":
-                        idx = GraphIndex(doc.copy() if case.get("stale") else doc)
-                        result = query_graph_data(doc, index=idx, **case["args"])
-                    elif case["op"] == "compare":
-                        result = compare_data(docs[case["before"]], doc)
-                    else:
-                        result = diagnose_data(doc, before=before, **case["args"])
-                    expected = {"result": result}
-                except AnalysisError as exc:
-                    expected = {
-                        "error": {
-                            "code": exc.code,
-                            "hint": str(exc),
-                            "stage": exc.stage,
-                            "retryable": exc.retryable,
-                        }
-                    }
-                self.assertEqual(actual, expected)
+                self.assertEqual(actual, json.loads(line))

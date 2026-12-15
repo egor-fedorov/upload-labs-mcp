@@ -4,18 +4,16 @@ import os
 import shutil
 import socket
 import subprocess
-import sysconfig
 import tempfile
 import unittest
 from contextlib import contextmanager
-from importlib.metadata import version
 from pathlib import Path
 from zipfile import ZipFile
 
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from support import GODOT, stdio_command
 
-CLI = Path(sysconfig.get_path("scripts")) / ("upload-labs-mcp.exe" if os.name == "nt" else "upload-labs-mcp")
 ROOT = Path(__file__).resolve().parents[1]
 STEAMAPPS = Path("Steam Library/steamapps")
 ROAMING = (
@@ -69,7 +67,10 @@ def client_env(project, port):
 
 
 def client_for(project, port):
-    return Client(stdio_client(StdioServerParameters(command=str(CLI), env=client_env(project, port))))
+    command, *args = stdio_command(project)
+    return Client(
+        stdio_client(StdioServerParameters(command=command, args=args, env=client_env(project, port)))
+    )
 
 
 @contextmanager
@@ -83,7 +84,7 @@ def run_game(project, port):
     with (project / "godot.log").open("w") as log:
         process = subprocess.Popen(
             [
-                "godot",
+                GODOT,
                 "--headless",
                 "--path",
                 str(project),
@@ -116,7 +117,6 @@ async def stage(project, name):
     return json.loads((project / "controls.json").read_text(encoding="utf-8"))
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
 class DesktopSession(unittest.IsolatedAsyncioTestCase):
     async def test_live_tools(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -157,7 +157,8 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         await asyncio.sleep(0.05)
                     self.fail((project / "godot.log").read_text())
 
-                self.assertEqual((await read("get_status"))["reason"], "not_listening")
+                async with asyncio.timeout(5):
+                    self.assertEqual((await read("get_status"))["reason"], "not_listening")
                 with run_game(project, port):
                     await stage(project, "on")
                     await wait_for_mod()
@@ -235,24 +236,21 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 status = await read("get_status")
                 self.assertTrue(status["supports_graph_filters"])
                 self.assertTrue(status["supports_graph_ports"])
-                self.assertEqual(status["server_version"], version("upload-labs-mcp"))
                 manifest = project / "mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"
                 mod_version = json.loads(manifest.read_text())["version_number"]
                 self.assertEqual(status["mod_version"], mod_version)
-                matching = mod_version == status["server_version"]
+                self.assertEqual(status["server_version"], mod_version)
                 doctor = await asyncio.create_subprocess_exec(
-                    str(CLI),
+                    *stdio_command(project),
                     "doctor",
                     "--json",
                     env={**os.environ, **client_env(project, port)},
                     stdout=asyncio.subprocess.PIPE,
                 )
                 stdout, _ = await asyncio.wait_for(doctor.communicate(), timeout=20)
-                self.assertEqual(doctor.returncode, 0 if matching else 1, stdout)
+                self.assertEqual(doctor.returncode, 0, stdout)
                 report = json.loads(stdout)
-                self.assertEqual(
-                    (report["code"], report["port"]), ("ready" if matching else "version_mismatch", port)
-                )
+                self.assertEqual((report["code"], report["port"]), ("ready", port))
                 self.assertEqual(report["settings_source"], "windows" if os.name == "nt" else "proton")
                 self.assertEqual(report["game"]["mod_version"], mod_version)
                 groups = await read("list_groups")
@@ -438,6 +436,30 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 saved = await stage(project, "inspect")
                 self.assertEqual(saved, {"enabled": False, "port": str(initial_port), "error": ""})
                 self.assertEqual(await status(), "offline")
+
+
+class BridgeConnection(unittest.IsolatedAsyncioTestCase):
+    async def test_connected_silent_bridge_times_out_instead_of_reporting_offline(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        received = asyncio.Event()
+
+        async def stall(reader, writer):
+            try:
+                if await reader.readline():
+                    received.set()
+                await reader.read()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        server = await asyncio.start_server(stall, "127.0.0.1", 0)
+        async with server, client_for(project, server.sockets[0].getsockname()[1]) as client:
+            async with asyncio.timeout(15):
+                reply = await client.call_tool("get_status")
+            self.assertTrue(received.is_set())
+            self.assertTrue(reply.is_error, reply.content)
+            self.assertEqual(reply.structured_content["error"]["code"], "timeout")
 
 
 class LegacyBridge(unittest.IsolatedAsyncioTestCase):

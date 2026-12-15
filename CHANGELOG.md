@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+## 0.3.1 — 2026-12-15
+
+### Fixed
+
+- All 11 MCP tools reject unknown arguments before reading the desktop. A misspelled filter now returns `bad_request` with an input hint.
+- Interrupted HTTP replies and failed output jobs release newly created snapshots, cursors and observations. A duplicate request ID cannot cancel the original call by disconnecting.
+- The local client ignores missing and relative profile roots during automatic discovery. Legacy snapshot directories remain read-only when the primary archive location is unavailable.
+- HTTP accepts mixed-case loopback host names and repeated list headers. Empty notification replies omit the JSON content type.
+- The local client identifies the unsupported method when an older game bridge requires an update.
+- The local client reports an unreachable loopback port as offline on Windows. Connected bridges that stop responding still report a timeout.
+
+### Added
+
+- Local doctor reports identify archive write locks and include recovery guidance.
+- Optional `doctor --prune-client` cleanup retains the current and previous distinct local client programs.
+
+### Removed
+
+- The development Python server, wheel build and PyPI workflow have been retired. The in-game endpoint and bundled stdio client share one Godot implementation.
+
 ## 0.3.0 — 2026-12-12
 
 ### Fixed

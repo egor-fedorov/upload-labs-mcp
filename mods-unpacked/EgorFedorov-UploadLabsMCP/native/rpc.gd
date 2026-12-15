@@ -9,7 +9,7 @@ const CATALOG := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/catalog.j
 const MODERN := "2026-07-28"
 const VERSIONS := [MODERN, "2025-11-25", "2025-06-18"]
 const CAPS := {"tools": {}, "resources": {}, "prompts": {}, "extensions": {"io.modelcontextprotocol/skills": {}}}
-const VERSION := "0.3.0"
+const VERSION := "0.3.1"
 const INFO := {"name": "Upload Labs", "version": VERSION}
 signal cancellation(owner: String, request_id: Variant)
 const LEGACY := ["get_status", "get_graph", "get_node", "get_graph_page", "list_groups"]
@@ -18,6 +18,8 @@ const SKILL_FOR_PROMPT := {"compare_rebuild": "upload-labs-compare-rebuild",
 var catalog: Dictionary
 var tools := {}
 var graph_pages := {}
+var http_deliveries := {}
+signal abandoned_scan(prefix: String)
 var service: RefCounted
 var live: Callable
 var jobs := Jobs.new()
@@ -63,6 +65,11 @@ func handle(msg: Variant, owner: String, progress := Callable(), delivery: Varia
 	var method: String = msg.method
 	if not msg.has("id"):
 		if method == "notifications/cancelled" and (p.get("requestId") is String or p.get("requestId") is int):
+			var delivery_key := [owner, p.requestId]
+			if http_deliveries.has(delivery_key):
+				var active: Dictionary = http_deliveries[delivery_key]
+				active.cancelled = true
+				discard_delivery(active)
 			cancellation.emit(owner, p.requestId)
 			service.cancel_request(owner, p.requestId)
 		return {}
@@ -105,20 +112,23 @@ func handle(msg: Variant, owner: String, progress := Callable(), delivery: Varia
 			var args = p.get("arguments", {})
 			if not name_ is String or not tools.has(name_):
 				return failure(id, -32602, "Unknown tool.")
+			var schema: Dictionary = tools[name_].inputSchema
 			if args is Dictionary:
-				args = _integer_arguments(args, tools[name_].inputSchema)
-			if not args is Dictionary or not Schema.accepts(args, tools[name_].inputSchema):
+				var hint := _selector_error(name_, args)
+				if hint.is_empty():
+					hint = _unknown_arguments(name_, args, schema.properties)
+				if not hint.is_empty():
+					return complete(id, _tool_result(domain("bad_request", hint, "input")), modern)
+				args = _integer_arguments(args, schema)
+			if not args is Dictionary or not Schema.accepts(args, schema):
 				return complete(id, _tool_result(domain("bad_request", "Arguments do not match the tool schema.", "input")), modern)
-			var hint := _selector_error(name_, args)
-			if not hint.is_empty():
-				return complete(id, _tool_result(domain("bad_request", hint, "input")), modern)
 			var token = meta.get("progressToken")
 			var report: bool = progress.is_valid() and (token is int or token is String) and name_ == "snapshot" and args.get("action", "capture") == "capture"
 			if report:
 				progress.call(token, 0, "Waiting for a simulation tick")
 			var value: Dictionary
 			if name_ in LEGACY:
-				value = await _legacy(name_, args, owner)
+				value = await _legacy(name_, args, owner, delivery)
 			else:
 				value = await service.call_tool(name_, args, owner, id, tools[name_].outputSchema, delivery)
 			if report and not value.has("error"):
@@ -127,8 +137,33 @@ func handle(msg: Variant, owner: String, progress := Callable(), delivery: Varia
 			var result = await jobs.run(formatter)
 			if result == null:
 				result = _tool_result(domain("capture_busy", "The output worker is busy. Retry the request.", "output"))
+			if result.isError and delivery != null:
+				discard_delivery(delivery)
 			return complete(id, result, modern)
 	return failure(id, -32601, "Method not found.")
+
+static func _unknown_arguments(tool: String, args: Dictionary, properties: Dictionary) -> String:
+	var unknown := []
+	for key in args:
+		if not properties.has(key):
+			unknown.append(key)
+	if unknown.is_empty():
+		return ""
+	unknown.sort()
+	var names := []
+	for key in unknown.slice(0, 6):
+		names.append(JSON.stringify(key.left(64)))
+	var hint := "Unknown arguments for %s: %s." % [tool, ", ".join(names)]
+	if "budget" in unknown and properties.has("capture_budget"):
+		hint += " Use capture_budget for a live capture."
+	if "group_id" in unknown and properties.has("scope"):
+		hint += " Use scope.group_ids."
+	if ("node_id" in unknown or "node_ids" in unknown) and properties.has("scope"):
+		hint += " Use scope.node_ids."
+	if tool in ["get_graph", "get_graph_page"] and "node_ids" in unknown:
+		hint += " Use get_node or snapshot with scope.node_ids."
+	return hint
+
 
 static func _selector_error(tool: String, args: Dictionary) -> String:
 	if tool in ["get_graph", "get_graph_page"]:
@@ -139,6 +174,8 @@ static func _selector_error(tool: String, args: Dictionary) -> String:
 			return 'Put filters in scope, for example scope={"categories":["hacking"]}.'
 	if tool == "query_graph":
 		var mode = args.get("mode", "summary")
+		if not mode is String:
+			return "Expected a query_graph mode."
 		if args.get("category") != null and mode != "search":
 			return 'Use scope={"categories":["hacking"]} for a subsystem. category filters mode=search only.'
 		for key in ["text", "node_type", "node_id", "target_id", "node_ids", "resource"]:
@@ -190,7 +227,38 @@ func _read_resource(id: Variant, uri: Variant, modern: bool) -> Dictionary:
 		return failure(id, -32602 if modern else -32002, "Unknown resource.", {"code": "resource_not_found"})
 	return complete(id, {"contents": [{"uri": uri, "mimeType": mime, "text": text_}]}, modern, catalog.text.has(uri))
 
-func _legacy(name_: String, args: Dictionary, owner: String) -> Dictionary:
+# Keep the owner/ID reserved through the final HTTP write. A timeout on a
+# rejected duplicate or an earlier socket must never cancel a later request.
+func begin_http(owner: String, id: Variant, delivery: Dictionary) -> bool:
+	var key := [owner, id]
+	if http_deliveries.has(key):
+		return false
+	http_deliveries[key] = delivery
+	delivery.key = key
+	return true
+
+
+func finish_http(delivery: Dictionary, sent: bool) -> void:
+	if not delivery.has("key"):
+		return
+	var key: Array = delivery.key
+	delivery.erase("key")
+	http_deliveries.erase(key)
+	if not sent or delivery.cancelled:
+		service.cancel_request(key[0], key[1])
+		discard_delivery(delivery)
+
+
+func discard_delivery(delivery: Dictionary) -> void:
+	service.discard_delivery(delivery)
+	if delivery.has("scan"):
+		var prefix: String = delivery.scan
+		delivery.erase("scan")
+		graph_pages.erase(prefix)
+		abandoned_scan.emit(prefix)
+
+
+func _legacy(name_: String, args: Dictionary, owner: String, delivery: Variant) -> Dictionary:
 	var params := {}
 	for key in args:
 		if args[key] != null:
@@ -231,9 +299,12 @@ func _legacy(name_: String, args: Dictionary, owner: String) -> Dictionary:
 			if graph_pages[prefix].expires < now:
 				graph_pages.erase(prefix)
 		var cursor: String = data.next_cursor
-		if graph_pages.size() >= 64 and not graph_pages.has(cursor.get_slice(".", 0)):
+		var prefix := cursor.get_slice(".", 0)
+		if delivery != null and not params.has("cursor") and not graph_pages.has(prefix):
+			delivery.scan = prefix
+		if graph_pages.size() >= 64 and not graph_pages.has(prefix):
 			return domain("capacity_exceeded", "Wait for a live graph traversal to expire.", "history")
-		graph_pages[cursor.get_slice(".", 0)] = {"owner": owner, "expires": now + 120000}
+		graph_pages[prefix] = {"owner": owner, "expires": now + 120000}
 	return data
 
 static func _validated(value: Dictionary, schema: Dictionary) -> Dictionary:

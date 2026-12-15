@@ -1,5 +1,6 @@
 extends SceneTree
 const Discovery := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/discovery.gd")
+const Local := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/local.gd")
 const Wire := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_wire.gd")
 
 func _initialize() -> void:
@@ -8,5 +9,7 @@ func _initialize() -> void:
 	for example in cases:
 		var resolver := Discovery.new(example.env, example.get("platform", "Linux"), example.get("registered", ""))
 		var report: Dictionary = resolver.resolve(example.get("explicit", ""), example.get("inventory", true))
+		report.legacy = Local.legacy_dirs(resolver)
+		report.archive = Local.archive_path(example.get("explicit", ""), resolver)
 		print(JSON.stringify(report))
 	quit()

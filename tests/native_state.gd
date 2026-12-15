@@ -1,6 +1,8 @@
 extends SceneTree
 ## Exercises the shared state machine without starting Steam or opening a socket.
 
+const Rpc := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/rpc.gd")
+const Http := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/http.gd")
 const Native := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
 const Schema := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/schema.gd")
 const History := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/history.gd")
@@ -19,6 +21,7 @@ var last_reply := {}
 var last_scope := {}
 var last_budget := ""
 var fail_capture := ""
+var many_nodes := false
 signal resume_capture
 
 
@@ -54,6 +57,13 @@ func _read(method: String, params: Dictionary, request: RefCounted) -> Dictionar
 		tick += 1
 	var count := {"state": "exact_integer", "kind": "stock", "unit": "files", "exact": str(9007199254740993 + tick)}
 	var gone := {"state": "unavailable", "unit": null}
+	if many_nodes:
+		var nodes := []
+		for i in 120:
+			nodes.append({"id":str(i), "name": "Node ".repeat(20), "type":"sample","category":"hacking","ports":[]})
+		return {"result": {"schema_version":1,"session_id":session,"desktop_id":"desktop","game_version":"3.0.16",
+			"phase":"post_tick","tick":tick,"monotonic_ms":tick*50,"captured_at":"2026-12-01T10:00:00Z",
+			"scope":last_scope,"external_node_ids":[], "connections":[], "groups":[], "nodes":nodes}}
 	return {"result": {
 		"schema_version": 1, "session_id": session, "desktop_id": "desktop", "game_version": "3.0.16",
 		"phase": "post_tick", "tick": tick, "monotonic_ms": tick * 50, "sim_time": tick * 0.05, "time_multiplier": 1,
@@ -110,6 +120,11 @@ func pressure() -> void:
 	expect(tiny.put("clientB", "cursor", {}, 100, 1, []).has("result"), "different workspace has slots")
 	tiny.drop_owner("clientA")
 	expect(tiny.used == 100 and tiny.owner_bytes == {"clientB": 100}, "independent memory accounting")
+	var key: String = tiny.entries.keys()[0]
+	tiny.entries[key].expires = 0.0
+	expect(code(tiny.lookup("clientB", key, "cursor")) == "cursor_expired" and tiny.used == 0, "expired handles release memory")
+	var over := History.make_page({"records":[{"text":"x".repeat(History.PAGE_LIMIT)}]}, 0, true)
+	expect(code(over) == "record_too_large", "single oversized record")
 
 
 func held_call(name_: String, args: Dictionary) -> void:
@@ -124,6 +139,15 @@ func release_capture() -> void:
 func run(args: Array) -> void:
 	match args[0]:
 		"runtime": await exercise()
+		"delivery": await delivery_checks()
+		"legacy_only":
+			var archive := Native.Archives.new("", [args[2]])
+			var schema := Schema.snapshot_schema()
+			for i in int(args[3]):
+				var checked := archive.open_archive("%032x" % i, schema)
+				expect(checked.has("result"), "legacy archive %d: %s" % [i, checked.get("error", {})])
+			var result := archive.save({}, null, func(): return false)
+			expect(code(result) == "archive_io", "legacy folder remains read-only without a profile")
 		"archives": await files(args[3], args[4], args[5])
 		"race": await race(args[3])
 	service.close()
@@ -274,6 +298,13 @@ func watches() -> void:
 	read = await tool("observe", {"action": "read", "watch_id": id})
 	expect(read.data.missed == 1 and read.data.samples == 1 and "sample_gaps" in read.data.limits_hit, "duplicate ticks")
 	freeze = false
+	var limited := await tool("observe", {"action":"start", "interval_seconds":0.25})
+	id = limited.data.watch_id
+	service.watches[id].memory_limit_bytes = 1
+	while service.watches.has(id):
+		await process_frame
+	read = await tool("observe", {"action":"read", "watch_id":id})
+	expect(read.data.reason == "memory_limit" and not read.data.complete and read.data.samples == 1, "watch memory limit preserves earlier samples")
 	var changed := await tool("observe", {"action": "start", "interval_seconds": 0.25})
 	id = changed.data.watch_id
 	session = "replacement"
@@ -349,3 +380,86 @@ func race(marker: String) -> void:
 		await process_frame
 	var saved := await tool("snapshot", {"action": "save", "snapshot_id": retained.data.snapshot_id})
 	print("RACE ", "saved" if saved.has("data") else code(saved))
+
+
+# Pump the RPC worker one phase at a time. This exercises the real formatter
+# and encoder without relying on a socket closing in a particular millisecond.
+class Reply:
+	var reply := PackedByteArray()
+	var last_activity := 0
+
+
+func _page_read(_method: String, _params: Dictionary) -> Dictionary:
+	return {"result": {"records": [], "next_cursor": "scan.1"}}
+
+
+func delivery_checks() -> void:
+	var rpc := Rpc.new()
+	rpc.configure(service, _page_read)
+	var dropped := []
+	rpc.abandoned_scan.connect(func(prefix): dropped.append(prefix))
+	var kept := await tool("snapshot", {}, "other")
+	var baseline: int = service.history.used
+	for test in [
+		["snapshot", {}, "format"], ["observe", {"action": "start"}, "encode"],
+		["observe", {"action": "start"}, "partial"], ["snapshot", {}, "cancel"],
+		["snapshot", {}, "busy"], ["observe", {"action": "start"}, "503"],
+		["get_graph_page", {}, "partial"], ["query_graph", {"mode": "search"}, "partial"],
+	]:
+		many_nodes = test[0] == "query_graph"
+		var http := Http.new()
+		var client := Reply.new()
+		var request := {"jsonrpc":"2.0", "id":42, "method":"tools/call", "params":{"name":test[0],"arguments":test[1]}}
+		http.serve(rpc, JSON.stringify(request).to_utf8_buffer(), client)
+		while rpc.jobs.active.is_empty() and http.pending:
+			await process_frame
+		expect(service.requests.is_empty() and not rpc.jobs.active.is_empty(), "reached formatting " + str(test))
+		expect(http.delivery.has("pending") or http.delivery.has("scan"), "owns a fresh handle " + str(test))
+		if many_nodes:
+			expect(http.delivery.pending.size() == 2, "fresh snapshot and analytics cursor")
+		var duplicate := Http.new()
+		duplicate.serve(rpc, JSON.stringify(request).to_utf8_buffer(), Reply.new())
+		duplicate.finish(rpc, false)
+		expect(rpc.http_deliveries.size() == 1, "duplicate cannot abort original")
+		if test[2] == "format":
+			http.finish(rpc, false)
+		if test[2] == "busy":
+			rpc.jobs.close()
+		while not rpc.jobs.active.is_empty() and rpc.jobs.active[0].work.get_method() != "encode":
+			rpc.jobs.pump()
+			await process_frame
+		if test[2] == "encode":
+			http.finish(rpc, false)
+		if test[2] == "cancel":
+			var cancel := {"jsonrpc":"2.0", "method":"notifications/cancelled", "params":{"requestId":42}}
+			await rpc.handle(cancel, "other")
+			expect(not http.delivery.cancelled, "cancel isolated by workspace")
+			await rpc.handle(cancel, http.owner)
+			expect(http.delivery.cancelled, "late cancellation")
+		if test[2] == "503":
+			rpc.jobs.close()
+		while not rpc.jobs.active.is_empty():
+			rpc.jobs.pump()
+			await process_frame
+		if test[2] in ["503", "busy"]:
+			expect(client.reply.get_string_from_ascii().begins_with("HTTP/1.1 503"), "worker refused delivery")
+			rpc.jobs = Rpc.Jobs.new()
+		http.finish(rpc, test[2] in ["503", "busy"])
+		http.finish(rpc, false)
+		expect(rpc.http_deliveries.is_empty() and rpc.graph_pages.is_empty(), "no undelivered page")
+		expect(service.watches.is_empty(), "no orphan observations")
+		expect(service.history.used == baseline and service.history.owner_bytes == {"other":baseline}, "delivery rollback " + str(test))
+		expect(service.history.entries.has(kept.data.snapshot_id), "prior handle retained")
+	expect(dropped == ["scan"], "only the abandoned first live page releases its scan")
+	many_nodes = false
+	var ok := Http.new()
+	var request := {"jsonrpc":"2.0", "id":42, "method":"tools/call", "params":{"name":"observe","arguments":{"action":"start"}}}
+	ok.serve(rpc, JSON.stringify(request).to_utf8_buffer(), Reply.new())
+	while ok.pending:
+		rpc.jobs.pump()
+		await process_frame
+	ok.finish(rpc, true)
+	expect(service.watches.size() == 1, "delivered watch survives socket closure")
+	service.close_owner(ok.owner)
+	expect(service.history.used == baseline, "workspace close releases delivered watch")
+	rpc.close()

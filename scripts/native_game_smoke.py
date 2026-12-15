@@ -9,7 +9,7 @@ from functools import partial
 
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
-from real_game_smoke import check_resource_map, read_records, read_tool
+from real_game_smoke import capture_demo, check_resource_map, read_records, read_tool
 
 
 def stats(times):
@@ -80,7 +80,24 @@ async def rehearse(proc, log, settings, opts, action):
         assert status["supports_snapshots"] is True
         scope = {"categories": ["hacking"], "include_neighbors": True}
         raw = await read("get_graph", categories=["hacking"], include_neighbors=True, include_ports=True)
+        if opts.probe or opts.demo:
+            selected = {n["id"] for n in raw["nodes"] if n["category"] == "hacking"}
+            wire = next(
+                w
+                for w in raw["connections"]
+                if w["from"]["node_id"] in selected and w["to"]["node_id"] in selected
+            )
+            if opts.demo:
+                await action("frame_wire", source_id=wire["from"]["node_id"], target_id=wire["to"]["node_id"])
+                await asyncio.sleep(4)
+                async with asyncio.timeout(30):
+                    while (await action("check_toast"))["visible"]:
+                        await asyncio.sleep(0.5)
         base = await read("snapshot", scope=scope, budget="extended")
+        if opts.demo:
+            await capture_demo(opts.demo, settings.parent, raw, wire, base, read, pages, action)
+            await action("quit")
+            return {"demo": str(opts.demo)}
         await read("snapshot", action="save", snapshot_id=base["snapshot_id"], name="Native acceptance")
         reference = base["snapshot_id"]
         frozen = await read("query_graph", mode="summary", snapshot_id=reference)
@@ -98,12 +115,6 @@ async def rehearse(proc, log, settings, opts, action):
         if opts.measure_hacking:
             results["normal_batches"] = await measure(client, scope, base)
         if opts.probe:
-            selected = {n["id"] for n in raw["nodes"] if n["category"] == "hacking"}
-            wire = next(
-                w
-                for w in raw["connections"]
-                if w["from"]["node_id"] in selected and w["to"]["node_id"] in selected
-            )
             source, target = wire["from"], wire["to"]
             await action(
                 "disconnect",

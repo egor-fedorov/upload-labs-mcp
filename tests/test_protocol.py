@@ -1,15 +1,16 @@
-"""Exercise both MCP stdio lifecycles at the JSON-RPC boundary of the installed wheel."""
+"""Exercise both MCP stdio lifecycles at the JSON-RPC boundary of the native Godot host."""
 
 import asyncio
 import json
 import os
+import shutil
 import tempfile
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from test_history import document
-from test_integration import CLI
+from graph_fixtures import document
+from support import ROOT, stdio_command
 
 INFO = {"name": "wire-test", "version": "1"}
 MODERN = "2026-07-28"
@@ -62,9 +63,9 @@ class Wire:
 
 
 @asynccontextmanager
-async def running_wire(protocol, settings, *, command=None, env=None):
+async def running_wire(protocol, settings, *, command, env):
     p = await asyncio.create_subprocess_exec(
-        *(command or [str(CLI)]),
+        *command,
         env={**os.environ, "UPLOAD_LABS_MCP_SETTINGS": str(settings), **(env or {})},
         stdin=asyncio.subprocess.PIPE,
         stdout=asyncio.subprocess.PIPE,
@@ -94,12 +95,27 @@ async def running_wire(protocol, settings, *, command=None, env=None):
                 raise
 
 
+def native_wire(revision, settings):
+    directory = Path(settings).parent / "native-host"
+    mod = Path("mods-unpacked/EgorFedorov-UploadLabsMCP/native")
+    if not directory.exists():
+        (directory / mod).parent.mkdir(parents=True)
+        shutil.copytree(ROOT / mod, directory / mod)
+        (directory / "project.godot").write_text('config_version=5\n[application]\nconfig/name="UL test"\n')
+    return running_wire(
+        revision,
+        settings,
+        command=[*stdio_command(directory), "--settings", str(settings)],
+        env={"XDG_DATA_HOME": str(directory), "APPDATA": str(directory), "XDG_STATE_HOME": str(directory)},
+    )
+
+
 class WireTests(unittest.IsolatedAsyncioTestCase):
-    revisions = ("2025-03-26", "2025-06-18", "2025-11-25", MODERN)
+    revisions = ("2025-06-18", "2025-11-25", MODERN)
 
     @staticmethod
     def wire(revision, settings):
-        return running_wire(revision, settings)
+        return native_wire(revision, settings)
 
     async def asyncSetUp(self):
         self.tick = 0
@@ -302,3 +318,93 @@ class WireTests(unittest.IsolatedAsyncioTestCase):
                 await asyncio.wait_for(wire.process.wait(), 4)
                 await asyncio.wait_for(self.cancelled.wait(), 2)
                 self.assertEqual(wire.process.returncode, 0)
+
+    async def test_cancelled_capture_writes_no_late_progress_or_reply(self):
+        async with native_wire(MODERN, self.settings) as wire:
+            self.held = True
+            cancelled = await wire.send("tools/call", {"name": "snapshot", "_meta": {"progressToken": "a"}})
+            async with asyncio.timeout(5):
+                await self.entered.wait()
+                first = json.loads(await wire.process.stdout.readline())
+                self.assertEqual(first["params"]["progressToken"], "a")
+                other = await wire.send("tools/call", {"name": "get_status"})
+                await wire.send("notifications/cancelled", {"requestId": cancelled}, notify=True)
+                await self.cancelled.wait()
+                self.held = False
+                await asyncio.sleep(0.15)
+                barrier = await wire.send("ping", {})
+                ids = set()
+                while barrier not in ids:
+                    message = json.loads(await wire.process.stdout.readline())
+                    self.assertIn("result", message)
+                    ids.add(message["id"])
+                self.assertEqual(ids, {other, barrier})
+
+    async def test_discovery_and_resource_errors_by_revision(self):
+        async with native_wire(MODERN, self.settings) as wire:
+            report, _ = await wire.request("server/discover", {})
+            self.assertCountEqual(report["supportedVersions"], self.revisions)
+            self.assertEqual(report["_meta"]["io.modelcontextprotocol/serverInfo"]["name"], "Upload Labs")
+            wire.protocol = "2025-03-26"
+            reply, _ = await wire.request(
+                "initialize",
+                {"protocolVersion": wire.protocol, "capabilities": {}, "clientInfo": INFO},
+            )
+            self.assertEqual(reply["protocolVersion"], "2025-11-25")
+            for version in self.revisions:
+                wire.protocol = version
+                await wire.send("resources/read", {"uri": "upload-labs://unknown"})
+                async with asyncio.timeout(5):
+                    error = json.loads(await wire.process.stdout.readline())["error"]
+                self.assertEqual(error["code"], -32602 if version == MODERN else -32002)
+                self.assertEqual(error["data"]["code"], "resource_not_found")
+
+    async def test_integral_defaults_and_numbers_round_trip(self):
+        async with native_wire(MODERN, self.settings) as wire:
+            listing, _ = await wire.request("tools/list", {})
+            for tool in listing["tools"]:
+                if tool["name"] not in {"query_graph", "observe", "snapshot"}:
+                    continue
+                args = {
+                    k: v["default"] for k, v in tool["inputSchema"]["properties"].items() if "default" in v
+                }
+                for key in ("max_nodes", "max_edges", "max_depth", "max_samples", "memory_mib"):
+                    if key in args:
+                        self.assertIs(type(args[key]), int)
+                        args[key] = float(args[key])
+                if tool["name"] == "observe":
+                    args["action"] = "start"
+                args["scope"] = {"radius": 0.0}
+                result, _ = await wire.tool(tool["name"], args)
+                self.assertFalse(result["isError"], result)
+            captures = len(self.methods)
+            for value in (True, "50", 50.1, 1e20):
+                result, _ = await wire.tool("query_graph", {"max_nodes": value})
+                self.assertEqual(result["structuredContent"]["error"]["code"], "bad_request")
+            self.assertEqual(len(self.methods), captures)
+
+    async def test_all_tools_reject_unknown_fields_without_reading_the_game(self):
+        for version in (MODERN, "2025-11-25"):
+            async with self.wire(version, self.settings) as wire:
+                catalog, _ = await wire.request("tools/list", {})
+                self.assertEqual(len(catalog["tools"]), 11)
+                for tool in catalog["tools"]:
+                    self.assertIs(tool["inputSchema"]["additionalProperties"], False)
+                    reply, _ = await wire.tool(tool["name"], {"z": None, "a": "private value"})
+                    self.assertTrue(reply["isError"])
+                    error = reply["structuredContent"]["error"]
+                    self.assertEqual((error["code"], error["stage"]), ("bad_request", "input"))
+                    self.assertIn('"a", "z"', error["hint"])
+                    self.assertNotIn("private value", error["hint"])
+                for tool, args, hint in (
+                    ("query_graph", {"budget": "extended"}, "capture_budget"),
+                    ("diagnose", {"node_id": "123"}, "scope.node_ids"),
+                    ("get_graph", {"node_ids": ["123"]}, "get_node"),
+                    ("snapshot", {"group_id": "123"}, "scope.group_ids"),
+                    ("snapshot", {"scope": {"group_id": None}}, "schema"),
+                    ("query_graph", {"mode": {}}, "mode"),
+                ):
+                    result, _ = await wire.tool(tool, args)
+                    self.assertTrue(result["isError"])
+                    self.assertIn(hint, result["structuredContent"]["error"]["hint"])
+                self.assertFalse(self.methods)

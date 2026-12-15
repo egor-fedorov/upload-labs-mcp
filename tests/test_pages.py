@@ -1,6 +1,5 @@
 import asyncio
 import json
-import shutil
 import tempfile
 import unittest
 from collections import Counter
@@ -13,7 +12,6 @@ def edge_key(edge):
     return tuple((edge[side]["node_id"], edge[side]["port_id"]) for side in ("from", "to"))
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
 class GraphPages(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.project = Path(self.enterContext(tempfile.TemporaryDirectory()))

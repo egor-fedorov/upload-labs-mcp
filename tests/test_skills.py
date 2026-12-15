@@ -4,11 +4,11 @@ import hashlib
 import json
 import tempfile
 import unittest
-from importlib.resources import files
 from pathlib import Path
 
 import yaml
-from test_protocol import MODERN, running_wire
+from support import ROOT
+from test_protocol import MODERN, native_wire
 
 PROMPTS = {
     "upload-labs-investigate-idle": ("investigate_idle", {"node_id": "node-1"}),
@@ -20,7 +20,7 @@ PROMPTS = {
 class SkillWireTests(unittest.IsolatedAsyncioTestCase):
     @staticmethod
     def wire(revision, settings):
-        return running_wire(revision, settings)
+        return native_wire(revision, settings)
 
     def setUp(self):
         data = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -46,7 +46,7 @@ class SkillWireTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(detail["skill"], listed)
                 read, _ = await wire.request("resources/read", {"uri": uri})
                 text = read["contents"][0]["text"]
-                packaged = files("upload_labs_mcp").joinpath("skills", name, "SKILL.md").read_bytes()
+                packaged = ROOT.joinpath("skills", name, "SKILL.md").read_bytes()
                 self.assertEqual(text.encode(), packaged)
                 self.assertEqual(listed["frontmatter"], yaml.safe_load(text.split("---", 2)[1]))
                 self.assertEqual(

@@ -136,6 +136,7 @@ func _configure(enabled: bool, new_port: int, persist: bool = true) -> String:
 		analytics.configure(_native_live, ProjectSettings.globalize_path("user://upload-labs-mcp/archives-v2"), Local.legacy_dirs())
 		rpc = RPC.new()
 		rpc.configure(analytics, _native_live)
+		rpc.abandoned_scan.connect(pager.discard)
 		print("UploadLabsMCP: listening on 127.0.0.1:%d" % new_port)
 	port = new_port
 	set_process(enabled)
@@ -203,9 +204,7 @@ func _process(_delta: float) -> void:
 				captures.discard(client.capture)
 				client.capture = null
 			if client.http:
-				client.http.disconnected = true
-				if client.http.pending:
-					rpc.service.cancel_request(client.http.owner, client.http.id)
+				client.http.finish(rpc, not client.reply.is_empty() and client.sent == client.reply.size())
 			client.peer.disconnect_from_host()
 			clients.remove_at(i)
 
@@ -216,6 +215,10 @@ func _service(client: Client, now: int) -> bool:
 		return false
 	if client.http and client.http.pending:
 		return true
+	if client.http and client.http.delivery.cancelled:
+		if client.sent > 0:
+			return false
+		client.reply = client.http.cancelled_response()
 	if client.encoding:
 		if client.encoding.task != -1:
 			return true
@@ -406,7 +409,7 @@ func _stop_listening() -> void:
 	listener.stop()
 	for client in clients:
 		if client.http:
-			client.http.disconnected = true
+			client.http.finish(rpc, false)
 	captures.close()
 	if rpc:
 		rpc.close()

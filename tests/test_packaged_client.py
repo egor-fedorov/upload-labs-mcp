@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from support import GODOT
+
 ROOT = Path(__file__).resolve().parents[1]
 MOD = "mods-unpacked/EgorFedorov-UploadLabsMCP"
 PACKAGE = os.environ.get("UPLOAD_LABS_TEST_MOD_ZIP")
@@ -58,7 +60,7 @@ class Profile:
         shutil.copyfile(ROOT / "tests/packaged_client.gd", path / "install.gd")
 
     def install(self, package: Path, success=True) -> dict:
-        binary = shutil.which("godot_console") or shutil.which("godot")
+        binary = GODOT
         assert binary
         result = subprocess.run(
             [
@@ -86,7 +88,6 @@ class Profile:
         return json.loads(result.stdout)
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot")
 class InstallerTests(unittest.TestCase):
     def test_bad_member_does_not_activate_a_partial_install_and_reprepare_verifies(self):
         path = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -107,7 +108,7 @@ class InstallerTests(unittest.TestCase):
             files["program.bin"] = f"test program {version}".encode()
             meta = {k: {"size": len(v), "sha256": hashlib.sha256(v).hexdigest()} for k, v in files.items()}
             with ZipFile(archive, "w", compression=ZIP_DEFLATED) as out:
-                for source in ("client_installer.gd", "native/activation.gd"):
+                for source in ("client_installer.gd", "native/client_store.gd", "native/activation.gd"):
                     out.write(ROOT / MOD / source, f"{MOD}/{source}")
                 out.writestr(f"{MOD}/manifest.json", json.dumps({"version_number": version}))
                 out.writestr(
@@ -142,9 +143,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn("failed verification", profile.install(archive, success=False)["error"])
 
 
-@unittest.skipUnless(
-    PACKAGE and shutil.which("godot"), "set UPLOAD_LABS_TEST_MOD_ZIP for the native release gate"
-)
+@unittest.skipUnless(PACKAGE, "set UPLOAD_LABS_TEST_MOD_ZIP for the native release gate")
 class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
     def test_existing_registration_follows_verified_upgrade_and_rollback(self):
         path = self.enterContext(installed_client_directory())
@@ -162,7 +161,7 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
         program = path / "update.pck"
         subprocess.run(
             [
-                "godot",
+                GODOT,
                 "--headless",
                 "--no-header",
                 "--path",
@@ -179,7 +178,12 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
         )
         overlay = path / "update.zip"
         with ZipFile(PACKAGE) as release, ZipFile(overlay, "w", compression=ZIP_DEFLATED) as update:
-            for name in ("client_installer.gd", "native/activation.gd", "manifest.json"):
+            for name in (
+                "client_installer.gd",
+                "native/client_store.gd",
+                "native/activation.gd",
+                "manifest.json",
+            ):
                 update.writestr(f"{MOD}/{name}", release.read(f"{MOD}/{name}"))
             bundle_path = f"{MOD}/companion/bundle.json"
             bundle = json.loads(release.read(bundle_path))
@@ -201,10 +205,6 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
     async def test_sdk_reopens_archived_python_snapshot_in_a_new_native_process(self):
         from mcp import Client
         from mcp.client.stdio import StdioServerParameters, stdio_client
-        from test_analysis import make_graph
-
-        from upload_labs_mcp.contracts import SnapshotDoc
-        from upload_labs_mcp.history import History
 
         path = self.enterContext(installed_client_directory())
         profile = Profile(path)
@@ -215,17 +215,14 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
             if os.name == "nt"
             else Path(profile.env["XDG_STATE_HOME"]) / "upload-labs-mcp"
         )
-        history = History(state_dir=legacy_root)
-        doc = make_graph(["Источник", "consumer"], [("Источник", "output", "consumer", "input")])
-        for node in doc["nodes"]:
-            for port in node["ports"]:
-                port["metrics"] = {
-                    key: {"state": "unavailable" if port[key] is None else "observed", "unit": None}
-                    for key in ("count", "required", "production")
-                }
-        SnapshotDoc.model_validate(doc)
-        captured = history.capture(doc, "live_capture")
-        saved = history.save(captured["snapshot_id"], name="Перестройка")
+        saved = {"archive_id": "a" * 32}
+        snapshots = legacy_root / "snapshots"
+        snapshots.mkdir(parents=True)
+        for suffix in (".json", ".meta"):
+            shutil.copyfile(
+                ROOT / "tests/fixtures" / ("legacy" + suffix), snapshots / (saved["archive_id"] + suffix)
+            )
+        doc = json.loads((ROOT / "tests/fixtures/legacy.json").read_bytes())
         params = StdioServerParameters(command=cfg["command"], args=cfg["args"], env=profile.env)
 
         async def call(client, tool_name, **kwargs):
@@ -284,6 +281,12 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
         version = run("--version")
         self.assertEqual(version.returncode, 0, version.stderr)
         self.assertIn(result["version"], version.stdout)
+        alternate = base / "alternate.json"
+        alternate.write_text('{"enabled":false,"port":43211}')
+        for args in (("doctor", "--settings", str(alternate)), ("--settings", str(alternate), "doctor")):
+            manual = run(*args, "--json")
+            self.assertEqual(manual.returncode, 1)
+            self.assertEqual(json.loads(manual.stdout)["port"], 43211)
         doctor = run("doctor", "--json")
         self.assertEqual(doctor.returncode, 1, doctor.stderr)
         report = json.loads(doctor.stdout)
@@ -333,3 +336,100 @@ class PackagedClientTests(unittest.IsolatedAsyncioTestCase):
             if child.returncode is None:
                 child.kill()
                 await child.wait()
+
+    def test_explicit_cleanup_retains_two_distinct_packs_and_diagnoses_archive_lock(self):
+        path = self.enterContext(installed_client_directory())
+        profile = Profile(path)
+        assert PACKAGE is not None
+        cfg = profile.install(Path(PACKAGE))["config"]
+        command = [cfg["command"], *cfg["args"]]
+        (profile.profile / "upload-labs-mcp.json").write_text('{"enabled":false,"port":43210}')
+        folder = profile.profile / "upload-labs-mcp"
+        (runtime,) = (folder / "clients").iterdir()
+        programs = runtime / "programs"
+        (current,) = runtime.glob("g-*")
+        digest = current.read_text()
+        active = programs / (digest + ".pck")
+        lock = folder / "archives-v2/.native-write-lock"
+        lock.mkdir(parents=True)
+
+        def run(*extra):
+            return subprocess.run(
+                [*command, *extra], env=profile.env, capture_output=True, encoding="utf-8", timeout=15
+            )
+
+        def cleanup(ok):
+            result = run("doctor", "--json", "--prune-client")
+            self.assertEqual(result.returncode, 0 if ok else 1, (result.stdout, result.stderr))
+            stats = json.loads(result.stdout)["prune_client"]
+            self.assertEqual(bool(stats["error"]), not ok)
+            return stats
+
+        def marker(n, key):
+            file = runtime / f"g-{n:016d}-{n:032x}"
+            file.write_bytes(key.encode())
+            return file
+
+        def generation(n):
+            data = active.read_bytes() + bytes([n])
+            name = hashlib.sha256(data).hexdigest()
+            file = programs / (name + ".pck")
+            file.write_bytes(data)
+            return marker(n, name), file
+
+        old, old_pack = generation(2)
+        previous, previous_pack = generation(3)
+        duplicate = marker(4, previous.read_text())
+        latest = marker(5, digest)
+        unmanaged = programs / "user.pck"
+        unmanaged.write_bytes(b"untouched")
+        plain = run("doctor")
+        self.assertIn(".native-write-lock", plain.stdout)
+        self.assertIn("only if empty", plain.stdout)
+        report = json.loads(run("doctor", "--json").stdout)
+        self.assertTrue(
+            any(str(lock).replace("\\", "/") in issue.replace("\\", "/") for issue in report["issues"])
+        )
+        self.assertTrue(lock.is_dir())
+        self.assertEqual(run("--prune-client").returncode, 2)
+        self.assertEqual(len(list(runtime.glob("g-*"))), 5)
+        busy = runtime / ".native-client-lock"
+        busy.mkdir()
+        self.assertIn("maintenance", cleanup(False)["error"])
+        self.assertIn("maintenance", profile.install(Path(PACKAGE), success=False)["error"])
+        busy.rmdir()
+        expected = old.read_bytes()
+        old.write_bytes(b"invalid")
+        self.assertIn("damaged", cleanup(False)["error"])
+        old.write_bytes(expected)
+        if os.name == "posix":
+            target = path / "redirected.pck"
+            old_pack.rename(target)
+            old_pack.symlink_to(target)
+            self.assertTrue(cleanup(False)["error"])
+            old_pack.unlink()
+            target.rename(old_pack)
+        self.assertEqual(len(list(runtime.glob("g-*"))), 5)
+        removed_bytes = old_pack.stat().st_size + 3 * 64
+        stats = cleanup(True)
+        self.assertEqual(
+            (
+                stats["retained"],
+                stats["markers_removed"],
+                stats["packs_removed"],
+                stats["bytes_removed"],
+                stats["skipped"],
+            ),
+            (2, 3, 1, removed_bytes, 1),
+        )
+        self.assertEqual(set(runtime.glob("g-*")), {latest, duplicate})
+        self.assertEqual(set(programs.iterdir()), {active, previous_pack, unmanaged})
+        self.assertFalse(previous.exists())
+        self.assertEqual(cleanup(True)["bytes_removed"], 0)
+        self.assertEqual(run("--version").returncode, 0)
+        self.assertTrue(lock.is_dir())
+        lock.rmdir()
+        lock.write_text("preserve")
+        report = json.loads(run("doctor", "--json").stdout)
+        self.assertTrue(any("Unexpected archive lock" in issue for issue in report["issues"]))
+        self.assertEqual(lock.read_text(), "preserve")

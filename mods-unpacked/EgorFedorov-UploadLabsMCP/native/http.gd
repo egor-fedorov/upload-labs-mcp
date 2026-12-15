@@ -17,9 +17,22 @@ var id: Variant
 var modern := false
 var pending := false
 var disconnected := false
+var delivery := {"cancelled": false}
+
+
+func finish(rpc: RefCounted, sent: bool) -> void:
+	disconnected = true
+	rpc.finish_http(delivery, sent)
+
+
+func cancelled_response() -> PackedByteArray:
+	return response(200, encode(RPC.complete(id, RPC._tool_result(RPC.domain("cancelled", "The operation was cancelled.", "request")), modern)))
+
 
 static func response(code: int, body := PackedByteArray(), extra := "") -> PackedByteArray:
-	var head := "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: %d\r\n" % [code, REASONS[code], body.size()]
+	var head := "HTTP/1.1 %d %s\r\nConnection: close\r\nContent-Length: %d\r\n" % [code, REASONS[code], body.size()]
+	if not body.is_empty():
+		head += "Content-Type: application/json\r\n"
 	var data := (head + extra + "\r\n").to_ascii_buffer()
 	data.append_array(body)
 	return data
@@ -45,12 +58,16 @@ func read(raw: PackedByteArray, port: int) -> Dictionary:
 		for index in range(1, lines.size()):
 			var colon := lines[index].find(":")
 			var key := lines[index].left(colon).to_lower()
-			if colon <= 0 or (headers.has(key) and key != "accept") or not key.is_valid_ascii_identifier() and not key.replace("-", "_").is_valid_ascii_identifier():
+			if colon <= 0 or not key.replace("-", "_").is_valid_ascii_identifier():
+				return reject(400)
+			if headers.has(key) and key.begins_with("x-"):
+				continue
+			if headers.has(key) and key not in ["accept", "via", "cache-control"]:
 				return reject(400)
 			var value := lines[index].substr(colon + 1).strip_edges()
 			headers[key] = str(headers[key]) + ", " + value if headers.has(key) else value
-		var host: String = headers.get("host", "")
-		if host not in ["127.0.0.1:%d" % port, "localhost:%d" % port] or headers.get("origin", "http://" + host) != "http://" + host:
+		var host: String = headers.get("host", "").to_lower()
+		if host not in ["127.0.0.1:%d" % port, "localhost:%d" % port] or headers.get("origin", "http://" + host).to_lower() != "http://" + host:
 			return reject(403)
 		var path := request[1]
 		if path.begins_with("/mcp?client="):
@@ -132,8 +149,13 @@ func serve(rpc: RefCounted, bytes: PackedByteArray, client: RefCounted) -> void:
 		client.reply = validated.response
 		pending = false
 		return
-	var payload: Dictionary = await rpc.handle(validated.message, owner)
+	if id != null and not rpc.begin_http(owner, id, delivery):
+		client.reply = reject(400, -32600, "Request ID already in progress.").response
+		pending = false
+		return
+	var payload: Dictionary = await rpc.handle(validated.message, owner, Callable(), delivery)
 	if disconnected:
+		rpc.discard_delivery(delivery)
 		return
 	if payload.is_empty():
 		client.reply = response(202)
@@ -149,6 +171,7 @@ func serve(rpc: RefCounted, bytes: PackedByteArray, client: RefCounted) -> void:
 			elif reason in [-32700, -32600, -32602, -32020, -32021, -32022]:
 				code = 400
 		if encoded == null:
+			rpc.discard_delivery(delivery)
 			client.reply = response(503)
 		else:
 			client.reply = response(code, encoded)
