@@ -4,6 +4,8 @@ extends RefCounted
 
 const Local := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/local.gd")
 const Wire := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_wire.gd")
+const CONNECT_MS := 2000
+const REQUEST_MS := 8000
 var tree: SceneTree
 var jobs: RefCounted
 var path: String
@@ -45,16 +47,26 @@ func read(method: String, params: Dictionary, cancellation: RefCounted = null) -
 
 func _exchange(peer: StreamPeerTCP, port: int, body: PackedByteArray, cancellation: RefCounted) -> Dictionary:
 	var sent := 0
-	var deadline := Time.get_ticks_msec() + 8000
+	var started := Time.get_ticks_msec()
 	var data := PackedByteArray()
 	if peer.connect_to_host("127.0.0.1", port) != OK:
 		return Local.problem("not_listening", "Start Upload Labs and check the listening port.", "connection")
-	while not closed and Time.get_ticks_msec() < deadline:
+	while not closed:
 		if cancellation and cancellation.is_cancelled():
 			return Local.problem("cancelled", "Request cancelled.", "connection")
 		peer.poll()
 		var status := peer.get_status()
+		var elapsed := Time.get_ticks_msec() - started
+		# A closed loopback port can stay CONNECTING on Windows. Only a
+		# connected peer can time out while processing a game request.
+		if status == StreamPeerTCP.STATUS_CONNECTING:
+			if elapsed >= CONNECT_MS:
+				return Local.problem("not_listening", "No local connection. Start Upload Labs and check the listening port.", "connection")
+			await tree.process_frame
+			continue
 		if status == StreamPeerTCP.STATUS_CONNECTED:
+			if elapsed >= REQUEST_MS:
+				return Local.problem("timeout", "The game did not complete the request.", "connection")
 			if sent < body.size():
 				var write := peer.put_partial_data(body.slice(sent))
 				if write[0] != OK:
@@ -72,7 +84,7 @@ func _exchange(peer: StreamPeerTCP, port: int, body: PackedByteArray, cancellati
 				var end := data.find(10, previous)
 				if end >= 0:
 					return {"bytes": data.slice(0, end)}
-		elif status != StreamPeerTCP.STATUS_CONNECTING:
+		else:
 			return Local.problem("not_listening" if sent == 0 else "connection_lost", "Check the running game and its MCP port.", "connection")
 		await tree.process_frame
-	return Local.problem("timeout", "The game did not complete the request.", "connection")
+	return Local.problem("connection_lost", "The game connection closed during the request.", "connection")

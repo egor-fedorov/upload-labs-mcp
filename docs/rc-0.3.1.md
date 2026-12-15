@@ -5,9 +5,9 @@ The Workshop ZIP contains the Godot mod, the shared MCP implementation and optio
 ## Release artifacts
 
 ```text
-49434f75fee0ae8ee565c3d9d6fcae75174002b560aac6d1116adc7c9cc498b9  EgorFedorov-UploadLabsMCP.zip
+beb6b940cf757a55852450e83fc4de30c2232f7e050bdc64d64b5a1c5e954442  EgorFedorov-UploadLabsMCP.zip
 21f4ab4b9b4c30087674a455d8d2e05cf1ec18debc0b424ce7fe26dd3def014a  docs/workshop-description.txt
-2f7c68d13850d852ee6cb7c74e941f7395a620bc2fa230a592f69c42ea591228  docs/workshop-notes/0.3.1.txt
+d6b00a0f38c5db542f8aebbcd00a49e2dc445504e1c03d5ee8d171b392b18c9a  docs/workshop-notes/0.3.1.txt
 8a4a9cad8b167d8bf260394cb204a949b30c6523ea5e2c4a7381f537ac9323ef  docs/media/workshop-cover.jpg
 7309f2ea3b38b0b24f7d0266b35470802f06fa3e4d2905bc40b05eeaec51371a  docs/media/workshop/before.png
 6002c234579a2a8daf0fc82dc8fbd976f94af4dfc812b0de6fffd165cab3310d  docs/media/workshop/after.png

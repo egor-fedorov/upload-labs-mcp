@@ -11,6 +11,7 @@
 - The local client ignores missing and relative profile roots during automatic discovery. Legacy snapshot directories remain read-only when the primary archive location is unavailable.
 - HTTP accepts mixed-case loopback host names and repeated list headers. Empty notification replies omit the JSON content type.
 - The local client identifies the unsupported method when an older game bridge requires an update.
+- The local client reports an unreachable loopback port as offline on Windows. Connected bridges that stop responding still report a timeout.
 
 ### Added
 

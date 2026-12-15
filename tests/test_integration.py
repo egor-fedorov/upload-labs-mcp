@@ -157,7 +157,8 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                         await asyncio.sleep(0.05)
                     self.fail((project / "godot.log").read_text())
 
-                self.assertEqual((await read("get_status"))["reason"], "not_listening")
+                async with asyncio.timeout(5):
+                    self.assertEqual((await read("get_status"))["reason"], "not_listening")
                 with run_game(project, port):
                     await stage(project, "on")
                     await wait_for_mod()
@@ -435,6 +436,30 @@ class DesktopSession(unittest.IsolatedAsyncioTestCase):
                 saved = await stage(project, "inspect")
                 self.assertEqual(saved, {"enabled": False, "port": str(initial_port), "error": ""})
                 self.assertEqual(await status(), "offline")
+
+
+class BridgeConnection(unittest.IsolatedAsyncioTestCase):
+    async def test_connected_silent_bridge_times_out_instead_of_reporting_offline(self):
+        project = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        prepare_game(project)
+        received = asyncio.Event()
+
+        async def stall(reader, writer):
+            try:
+                if await reader.readline():
+                    received.set()
+                await reader.read()
+            finally:
+                writer.close()
+                await writer.wait_closed()
+
+        server = await asyncio.start_server(stall, "127.0.0.1", 0)
+        async with server, client_for(project, server.sockets[0].getsockname()[1]) as client:
+            async with asyncio.timeout(15):
+                reply = await client.call_tool("get_status")
+            self.assertTrue(received.is_set())
+            self.assertTrue(reply.is_error, reply.content)
+            self.assertEqual(reply.structured_content["error"]["code"], "timeout")
 
 
 class LegacyBridge(unittest.IsolatedAsyncioTestCase):
