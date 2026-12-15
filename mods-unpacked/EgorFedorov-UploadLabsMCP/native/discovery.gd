@@ -29,7 +29,30 @@ func _init(environment_: Variant = null, platform: String = OS.get_name(), regis
 				env[key] = OS.get_environment(key)
 	windows = platform == "Windows"
 	registered = registered_root
-	home = pick("USERPROFILE", pick("HOME", "")) if windows else pick("HOME", "")
+	home = directory("USERPROFILE", directory("HOME")) if windows else directory("HOME")
+
+
+# Never let an automatic root resolve against the launching client's working directory.
+static func absolute(path: String) -> bool:
+	if OS.get_name() == "Windows":
+		var norm := path.replace("\\", "/")
+		return norm.begins_with("//") or (norm.length() >= 3 and norm.substr(1, 2) == ":/" and norm[0].to_lower() in "abcdefghijklmnopqrstuvwxyz")
+	return path.begins_with("/")
+
+
+func directory(key: String, fallback: String = "") -> String:
+	var raw := pick(key, "")
+	return raw if absolute(raw) else fallback
+
+
+func under_home(relative: String) -> String:
+	return home.path_join(relative) if not home.is_empty() else ""
+
+
+func user_data_dir() -> String:
+	if windows:
+		return directory("APPDATA", under_home("AppData/Roaming"))
+	return directory("XDG_DATA_HOME", under_home(".local/share"))
 
 
 func pick(key: String, fallback: String) -> String:
@@ -41,7 +64,7 @@ func expand(value: String) -> String:
 	if value == "~":
 		return home
 	if value.begins_with("~/"):
-		return home.path_join(value.substr(2)).simplify_path()
+		return home.path_join(value.substr(2)).simplify_path() if not home.is_empty() else ""
 	return value.replace("\\", "/").simplify_path() if windows else value.simplify_path()
 
 
@@ -128,7 +151,7 @@ func _registry_root() -> String:
 	if not registered.is_empty() or OS.get_name() != "Windows":
 		return registered
 	# Reg.exe is a Windows component. No shell is involved in this fixed read.
-	var binary := pick("SystemRoot", "C:/Windows").path_join("System32/reg.exe")
+	var binary := directory("SystemRoot", "C:/Windows").path_join("System32/reg.exe")
 	if not FileAccess.file_exists(binary):
 		return ""
 	var lines := []
@@ -153,7 +176,7 @@ func _libraries(root: String, issues: Array) -> Array:
 			continue
 		var folder = sections[key]
 		var item = folder.get("path") if folder is Dictionary else folder
-		if item is String and item.is_absolute_path():
+		if item is String and absolute(item):
 			result.append(expand(item).path_join("steamapps"))
 	return result
 
@@ -190,7 +213,10 @@ func _install(apps: String, user_data: String, issues: Array) -> Dictionary:
 		issues.append("%s: the Linux executable cannot run on Windows." % game)
 		return record
 	record.executable_found = true
-	record.settings_file = apps.path_join("compatdata").path_join(APP_ID).path_join(PREFIX_SETTINGS) if record.runtime == "proton" else user_data.path_join(SETTINGS)
+	if record.runtime == "proton":
+		record.settings_file = apps.path_join("compatdata").path_join(APP_ID).path_join(PREFIX_SETTINGS)
+	elif not user_data.is_empty():
+		record.settings_file = user_data.path_join(SETTINGS)
 	return record
 
 
@@ -219,27 +245,37 @@ func _canonical_dir(path: String, depth: int = 0) -> String:
 func discover(issues: Array, inventory: bool) -> Array:
 	var roots := []
 	var sandbox := {}
-	var data := pick("APPDATA", home.path_join("AppData/Roaming")) if windows else pick("XDG_DATA_HOME", home.path_join(".local/share"))
+	var data := user_data_dir()
 	var override := pick("UPLOAD_LABS_MCP_STEAM_ROOT", "")
 	if windows:
 		if override.is_empty():
 			var configured := _registry_root()
-			if not configured.is_empty():
+			if absolute(configured):
 				roots.append(configured)
-			roots.append(pick("ProgramFiles(x86)", pick("ProgramFiles", "C:/Program Files (x86)")).path_join("Steam"))
+			var programs := directory("ProgramFiles(x86)", directory("ProgramFiles", "C:/Program Files (x86)"))
+			if absolute(programs):
+				roots.append(programs.path_join("Steam"))
 	else:
-		var physical_home := _canonical_dir(home)
-		for rel in [".var/app/com.valvesoftware.Steam/data", ".var/app/com.valvesoftware.Steam/.local/share", "snap/steam/common/.local/share"]:
-			var store := physical_home.path_join(rel)
-			sandbox[_canonical_dir(store.path_join("Steam"))] = store
+		if not home.is_empty():
+			var physical_home := _canonical_dir(home)
+			for rel in [".var/app/com.valvesoftware.Steam/data", ".var/app/com.valvesoftware.Steam/.local/share", "snap/steam/common/.local/share"]:
+				var store := physical_home.path_join(rel)
+				sandbox[_canonical_dir(store.path_join("Steam"))] = store
 		if override.is_empty():
-			roots = [data.path_join("Steam"), home.path_join(".steam/steam")]
+			if not data.is_empty():
+				roots.append(data.path_join("Steam"))
+			if not home.is_empty():
+				roots.append(home.path_join(".steam/steam"))
 			roots.append_array(sandbox.keys())
-			var steam := pick("STEAM_COMPAT_CLIENT_INSTALL_PATH", "")
+			var steam := directory("STEAM_COMPAT_CLIENT_INSTALL_PATH")
 			if not steam.is_empty():
 				roots.append(steam)
 	if not override.is_empty():
-		roots = [expand(override)]
+		var resolved := expand(override)
+		if not absolute(resolved):
+			issues.append("Set UPLOAD_LABS_MCP_STEAM_ROOT to an absolute path.")
+			return []
+		roots = [resolved]
 	var out := []
 	var visited := {}
 	for root in roots:
@@ -269,11 +305,13 @@ func resolve(explicit: String = "", inventory: bool = false) -> Dictionary:
 		"settings_source": "none", "enabled": null, "installations": [], "issues": [],
 	}
 	var configured := explicit if not explicit.is_empty() else pick("UPLOAD_LABS_MCP_SETTINGS", "")
-	var prefix := "" if windows else pick("STEAM_COMPAT_DATA_PATH", "")
+	var prefix := "" if windows else directory("STEAM_COMPAT_DATA_PATH")
 	if inventory or (configured.is_empty() and prefix.is_empty()):
 		result.installations = discover(result.issues, inventory)
 	if not configured.is_empty():
 		result.settings_file = expand(configured)
+		if result.settings_file.is_empty():
+			return _invalid(result, "Cannot expand the settings path without a user profile. Specify an absolute path.")
 		result.settings_source = "explicit"
 	elif not prefix.is_empty():
 		result.settings_file = expand(prefix).path_join(PREFIX_SETTINGS)
@@ -292,8 +330,8 @@ func resolve(explicit: String = "", inventory: bool = false) -> Dictionary:
 			result.settings_source = usable[0].runtime
 		elif not result.installations.is_empty() or not result.issues.is_empty():
 			return _invalid(result, "Steam installation data is incomplete. Check your Steam library or set UPLOAD_LABS_MCP_SETTINGS.")
-		elif windows:
-			result.settings_file = pick("APPDATA", home.path_join("AppData/Roaming")).path_join(SETTINGS)
+		elif windows and not user_data_dir().is_empty():
+			result.settings_file = user_data_dir().path_join(SETTINGS)
 			result.settings_source = "windows"
 	if result.settings_file != null:
 		var cfg := read_settings(result.settings_file)

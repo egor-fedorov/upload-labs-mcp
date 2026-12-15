@@ -4,19 +4,17 @@ import asyncio
 import hashlib
 import json
 import os
-import shutil
 import tempfile
 import unittest
 from http.client import HTTPConnection
 from pathlib import Path
 
+from bridge_probe import request_at
 from mcp import Client
 from mcp.client.stdio import StdioServerParameters, stdio_client
+from support import GODOT, NATIVE
 from test_integration import ROAMING, free_port, prepare_game, run_game, stage
 
-from upload_labs_mcp.transport import request_at
-
-NATIVE = "res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/stdio.gd"
 NAMES = {
     "get_status",
     "get_graph",
@@ -43,7 +41,6 @@ def post(port, body, **headers):
         with_conn.close()
 
 
-@unittest.skipUnless(shutil.which("godot"), "requires Godot 4.7.2")
 class NativeMCP(unittest.IsolatedAsyncioTestCase):
     async def test_http_negotiation_and_framing(self):
         project = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -72,6 +69,22 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
         chunked = ("Transfer-Encoding", "chunked")
         for expected, headers in (
             (200, [length]),
+            (
+                200,
+                [
+                    length,
+                    ("Via", "1.1 local"),
+                    ("Via", "1.1 local"),
+                    ("X-Info", "1"),
+                    ("X-Info", "2"),
+                    ("Cache-Control", "private"),
+                    ("Cache-Control", "no-store"),
+                ],
+            ),
+            (400, [length, ("Host", f"127.0.0.1:{port}")]),
+            (400, [length, ("Origin", "http://localhost"), ("Origin", "http://localhost")]),
+            (400, [length, ("Mcp-Method", "ping"), ("Mcp-Method", "ping")]),
+            (400, [length, chunked, chunked]),
             (411, []),
             (411, [chunked]),
             (400, [length, chunked]),
@@ -79,6 +92,37 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
             (413, [("Content-Length", "65537")]),
         ):
             self.assertEqual(await asyncio.to_thread(frame, *headers), expected)
+        for origin, expected in (
+            ("HTTP://LocalHost", 200),
+            ("https://localhost", 403),
+            ("http://127.0.0.1", 403),
+            ("http://localhost.example", 403),
+        ):
+            code, _ = await asyncio.to_thread(
+                post, port, body, Host=f"LOCALHOST:{port}", Origin=f"{origin}:{port}"
+            )
+            self.assertEqual(code, expected)
+
+        def notify():
+            conn = HTTPConnection("127.0.0.1", port, timeout=5)
+            try:
+                conn.request(
+                    "POST",
+                    "/mcp",
+                    b'{"jsonrpc":"2.0","method":"notifications/initialized"}',
+                    headers={"Accept": "application/json", "Content-Type": "application/json"},
+                )
+                reply = conn.getresponse()
+                return (
+                    reply.status,
+                    reply.getheader("Content-Type"),
+                    reply.getheader("Content-Length"),
+                    reply.read(),
+                )
+            finally:
+                conn.close()
+
+        self.assertEqual(await asyncio.to_thread(notify), (202, None, "0", b""))
         uri = "upload-labs://catalog/absent"
         for version in ["2025-11-25", "2026-07-28"]:
             modern = version == "2026-07-28"
@@ -147,6 +191,10 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                     ("query_graph", {"categories": ["hacking"]}),
                     ("query_graph", {"mode": "summary", "target_id": "x"}),
                     ("snapshot", {"group_ids": ["x"]}),
+                    ("query_graph", {"budget": "extended"}),
+                    ("diagnose", {"node_id": "123"}),
+                    ("get_graph", {"node_ids": ["123"]}),
+                    ("snapshot", {"group_id": "123"}),
                 ):
                     result = await client.call_tool(tool, args)
                     self.assertTrue(result.is_error, result)
@@ -182,7 +230,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
 
         def stdio():
             params = StdioServerParameters(
-                command="godot",
+                command=GODOT,
                 args=[
                     "--headless",
                     "--no-header",
@@ -295,12 +343,7 @@ class NativeMCP(unittest.IsolatedAsyncioTestCase):
                 uri = str(resource.uri)
                 if uri.startswith("skill://"):
                     text = (await helper.read_resource(uri)).contents[0].text
-                    skill = (
-                        Path(__file__).resolve().parents[1]
-                        / "src/upload_labs_mcp/skills"
-                        / uri.split("/")[2]
-                        / "SKILL.md"
-                    )
+                    skill = Path(__file__).resolve().parents[1] / "skills" / uri.split("/")[2] / "SKILL.md"
                     self.assertEqual(
                         hashlib.sha256(text.encode()).digest(), hashlib.sha256(skill.read_bytes()).digest()
                     )

@@ -33,7 +33,7 @@ func read(method: String, params: Dictionary, cancellation: RefCounted = null) -
 		return Local.problem("protocol_mismatch", "Check the selected port and installed bridge.", "connection")
 	if raw.get("error") is Dictionary:
 		if raw.error.get("code") == "unknown_method":
-			return Local.problem("upgrade_required", "Update the Workshop mod and restart Upload Labs.", "bridge")
+			return Local.problem("upgrade_required", "The bridge lacks %s. Update the mod and prepare the local client from the same build." % method, "bridge")
 		if not raw.error.get("code") is String or not raw.error.get("message") is String:
 			return Local.problem("invalid_reply", "Invalid bridge error.", "bridge")
 		return {"error": raw.error}

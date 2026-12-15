@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: '3.11'
       - uses: ./.github/actions/godot
-      - name: Check the development oracle and build tools
+      - name: Check the native contract and build tools
         run: |
           python -m pip install uv==0.12.5
           uv sync --locked --python 3.11
@@ -27,7 +27,7 @@ jobs:
           uv run --locked ruff check .
           uv run --locked ruff format --check .
           uv run --locked ty check
-          uv run --locked ty check --python-platform win32 src
+          uv run --locked ty check --python-platform win32
       - name: Cache verified export template members
         id: templates
         uses: actions/cache@v4
@@ -50,7 +50,7 @@ jobs:
           import json, os, sys, zipfile
           from pathlib import Path
           sys.path.insert(0, "scripts")
-          from check_pypi_wheel import check_checksum, reviewed_artifacts
+          from release_checks import check_checksum, reviewed_artifacts
           from build_mod import digest
           with zipfile.ZipFile("dist/rc/EgorFedorov-UploadLabsMCP.zip") as archive:
               manifest = json.loads(archive.read("mods-unpacked/EgorFedorov-UploadLabsMCP/manifest.json"))
@@ -101,11 +101,11 @@ jobs:
       - name: Verify the Workshop artifact
         shell: bash
         run: cd dist/rc && sha256sum --check SHA256SUMS
-      - name: Install the test SDK and historical Python reference
+      - name: Install the test SDK and contract validators
         env:
           SDK_CONSTRAINT: ${{ matrix.sdk }}
         shell: bash
-        run: python -m pip install . "$SDK_CONSTRAINT"
+        run: python -m pip install "$SDK_CONSTRAINT" "PyYAML>=6,<7" "jsonschema>=4,<5"
       - name: Test native pipes and SDK archive replay on the host OS
         run: python -m unittest discover -s tests -p test_packaged_client.py -v
       - name: Test compatibility against the packaged mod

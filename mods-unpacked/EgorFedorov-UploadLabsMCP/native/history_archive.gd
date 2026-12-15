@@ -10,6 +10,7 @@ const MAX_MATCHES := 4096
 const LOCK := ".native-write-lock"
 
 var roots := []
+var write_root := ""
 var quota := ARCHIVE_LIMIT
 var id_pattern := RegEx.create_from_string(r"\A[0-9a-f]{32}\z")
 var name_pattern := RegEx.create_from_string(r"\A(?: |[^\p{C}\p{Z}]){1,128}\z")
@@ -19,6 +20,8 @@ func _init(primary: String, legacy: Array = []) -> void:
 	for path in [primary] + legacy:
 		if path is String and not path.is_empty():
 			var absolute := ProjectSettings.globalize_path(path).simplify_path()
+			if path == primary:
+				write_root = absolute
 			if absolute not in roots:
 				roots.append(absolute)
 
@@ -160,6 +163,24 @@ func _commit(dir: DirAccess, doc: Dictionary, name: Variant, cancel: Callable) -
 	return _cancelled() if cancel.call() else _io("Could not commit the snapshot archive.")
 
 
+# Local doctor only. Never return paths through the public MCP error contract.
+static func lock_issue(root: String) -> String:
+	if root.is_empty():
+		return ""
+	var opened := _directory(root, false)
+	var dir: DirAccess = opened.get("result")
+	if dir == null:
+		return opened.get("error", {}).get("hint", "")
+	var path := root.path_join(LOCK)
+	if dir.is_link(LOCK) or dir.file_exists(LOCK):
+		return "Unexpected archive lock file or link at %s. Inspect it locally before retrying." % path
+	if not dir.dir_exists(LOCK):
+		return ""
+	var modified := FileAccess.get_modified_time(path)
+	var age := " (age %ds)" % maxi(0, int(Time.get_unix_time_from_system()) - modified) if modified > 0 else ""
+	return "Archive lock at %s%s. Retry when saving finishes. After a crash, close the game and all clients, then remove this directory only if empty." % [path, age]
+
+
 func _lock(dir: DirAccess, cancel: Callable, create: Callable) -> Dictionary:
 	var until := Time.get_ticks_msec() + 2000
 	while true:
@@ -182,9 +203,9 @@ func _lock(dir: DirAccess, cancel: Callable, create: Callable) -> Dictionary:
 func save(doc: Dictionary, label: Variant, cancel: Callable) -> Dictionary:
 	if not valid_name(label):
 		return Model.failure("bad_request", "input", "Use a printable archive name of 1 to 128 characters.")
-	if roots.is_empty():
+	if write_root.is_empty():
 		return _io("Configure a primary archive directory.")
-	var directory := _directory(roots[0], true)
+	var directory := _directory(write_root, true)
 	if directory.has("error"):
 		return directory
 	var dir: DirAccess = directory.result

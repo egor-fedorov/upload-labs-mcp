@@ -9,10 +9,12 @@ import unittest
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from upload_labs_mcp.settings import FILENAME, SETTINGS
+from support import GODOT
+
+FILENAME = "upload-labs-mcp.json"
+SETTINGS = Path("pfx/drive_c/users/steamuser/AppData/Roaming/Upload Labs") / FILENAME
 
 ROOT = Path(__file__).resolve().parents[1]
-GODOT = shutil.which("godot")
 
 
 def game(root, binary=None):
@@ -32,7 +34,6 @@ def settings(path, port, enabled=True):
     path.write_text(json.dumps({"enabled": enabled, "port": port}), encoding="utf-8")
 
 
-@unittest.skipUnless(GODOT, "requires Godot 4.7.2")
 class NativeDiscoveryTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -53,7 +54,7 @@ class NativeDiscoveryTests(unittest.TestCase):
         path.write_text(json.dumps(examples), encoding="utf-8")
         run = subprocess.run(
             [
-                "godot",
+                GODOT,
                 "--headless",
                 "--no-header",
                 "--path",
@@ -151,7 +152,8 @@ class NativeDiscoveryTests(unittest.TestCase):
                 settings(host / "Upload Labs" / FILENAME, 53002)
                 (host / "Steam").symlink_to(root / "Steam", target_is_directory=True)
                 pipe = home / "fifo"
-                os.mkfifo(pipe)
+                if os.name == "posix":
+                    os.mkfifo(pipe)
                 invalid = home / "invalid.json"
                 invalid.write_text('{"enabled":true,"port":34.1}')
                 normal, override, fifo, malformed = self.reports(
@@ -207,3 +209,60 @@ class NativeDiscoveryTests(unittest.TestCase):
         self.assertEqual((default["port_source"], default["port"]), ("default", 37689))
         self.assertEqual((env["port_source"], env["port"]), ("environment", 51500))
         self.assertEqual(invalid["error"]["code"], "invalid_config")
+
+    def test_stripped_profiles_ignore_cwd_decoys_but_allow_absolute_overrides(self):
+        for root in (".local/share", "relative", "AppData/Roaming"):
+            settings(self.project / root / "Upload Labs" / FILENAME, 61999)
+        game(self.project / ".local/share/Steam", "Upload Labs.x86_64")
+        settings(self.project / "relative" / SETTINGS, 61998)
+        explicit = self.home / "explicit.json"
+        settings(explicit, 41999)
+        for platform in ("Linux", "Windows"):
+            env = dict.fromkeys(
+                (
+                    "HOME",
+                    "USERPROFILE",
+                    "APPDATA",
+                    "LOCALAPPDATA",
+                    "XDG_DATA_HOME",
+                    "XDG_STATE_HOME",
+                    "STEAM_COMPAT_DATA_PATH",
+                    "STEAM_COMPAT_CLIENT_INSTALL_PATH",
+                ),
+                "relative",
+            )
+            cases = [
+                {"platform": platform, "registered": "relative", "env": values}
+                for values in ({}, dict.fromkeys(env, ""), env)
+            ]
+            *reports, manual, tilde = self.reports(
+                *cases, {**cases[2], "explicit": str(explicit)}, {**cases[0], "explicit": "~/prefs.json"}
+            )
+            for report in reports:
+                self.assertEqual(report["port"], 37689, report)
+                self.assertEqual(report["installations"], [])
+                self.assertIsNone(report["settings_file"])
+                self.assertEqual(report["legacy"], [])
+                self.assertEqual(report["archive"], "")
+            self.assertEqual(manual["port"], 41999)
+            self.assertEqual(Path(manual["archive"]), self.home / "upload-labs-mcp/archives-v2")
+            self.assertEqual(tilde["error"]["code"], "invalid_config")
+
+    def test_absolute_data_roots_work_without_home(self):
+        root = self.home / "roaming"
+        settings(root / "Upload Labs" / FILENAME, 41888)
+        win, linux = self.reports(
+            {
+                "platform": "Windows",
+                "env": {
+                    "APPDATA": str(root),
+                    "LOCALAPPDATA": str(root),
+                    "UPLOAD_LABS_MCP_STEAM_ROOT": str(self.home),
+                },
+            },
+            {"env": {"XDG_DATA_HOME": str(root), "XDG_STATE_HOME": str(root)}},
+        )
+        self.assertEqual(win["port"], 41888)
+        self.assertEqual(Path(win["legacy"][0]), root / "Upload Labs MCP/snapshots")
+        self.assertEqual(Path(linux["legacy"][0]), root / "upload-labs-mcp/snapshots")
+        self.assertEqual(Path(linux["archive"]), root / "Upload Labs/upload-labs-mcp/archives-v2")

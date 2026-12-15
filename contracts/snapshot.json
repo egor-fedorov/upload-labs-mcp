@@ -1,0 +1,143 @@
+{
+  "additionalProperties": true,
+  "properties": {
+    "capture_us": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Capture Us"
+    },
+    "captured_at": {
+      "title": "Captured At",
+      "type": "string"
+    },
+    "connections": {
+      "items": {
+        "$ref": "#/$defs/Connection"
+      },
+      "title": "Connections",
+      "type": "array"
+    },
+    "desktop_id": {
+      "minLength": 1,
+      "title": "Desktop Id",
+      "type": "string"
+    },
+    "external_node_ids": {
+      "items": {
+        "type": "string"
+      },
+      "title": "External Node Ids",
+      "type": "array"
+    },
+    "game_version": {
+      "title": "Game Version",
+      "type": "string"
+    },
+    "groups": {
+      "items": {
+        "$ref": "#/$defs/Membership"
+      },
+      "title": "Groups",
+      "type": "array"
+    },
+    "monotonic_ms": {
+      "minimum": 0,
+      "title": "Monotonic Ms",
+      "type": "integer"
+    },
+    "nodes": {
+      "items": {
+        "$ref": "#/$defs/Node"
+      },
+      "title": "Nodes",
+      "type": "array"
+    },
+    "phase": {
+      "const": "post_tick",
+      "title": "Phase",
+      "type": "string"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    },
+    "scope": {
+      "additionalProperties": true,
+      "title": "Scope",
+      "type": "object"
+    },
+    "serialize_us": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Serialize Us"
+    },
+    "session_id": {
+      "minLength": 1,
+      "title": "Session Id",
+      "type": "string"
+    },
+    "sim_time": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sim Time"
+    },
+    "tick": {
+      "minimum": 0,
+      "title": "Tick",
+      "type": "integer"
+    },
+    "time_multiplier": {
+      "anyOf": [
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Time Multiplier"
+    }
+  },
+  "required": [
+    "nodes",
+    "connections",
+    "external_node_ids",
+    "schema_version",
+    "session_id",
+    "desktop_id",
+    "tick",
+    "captured_at",
+    "monotonic_ms",
+    "phase",
+    "game_version",
+    "scope",
+    "groups"
+  ],
+  "title": "SnapshotDoc",
+  "type": "object"
+}

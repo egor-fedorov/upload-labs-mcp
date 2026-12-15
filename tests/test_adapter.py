@@ -2,17 +2,14 @@
 
 import asyncio
 import json
-import shutil
 import tempfile
 import unittest
 from pathlib import Path
 
+from bridge_probe import WireError, request_at
 from test_integration import free_port, prepare_game, run_game, stage
 
-from upload_labs_mcp.transport import WireError, request_at
 
-
-@unittest.skipUnless(shutil.which("godot"), "requires Godot 4")
 class TickAdapter(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.project = Path(self.enterContext(tempfile.TemporaryDirectory()))

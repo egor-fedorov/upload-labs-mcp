@@ -2,6 +2,7 @@ extends RefCounted
 ## Entry point of the bundled native export. Stdout carries only MCP frames,
 ## or the requested doctor/version output.
 
+const Store := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/client_store.gd")
 const RPC := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/rpc.gd")
 const Analytics := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/service.gd")
 const Wire := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/json_wire.gd")
@@ -20,6 +21,8 @@ var stopping := false
 var active := 0
 var deliveries := {}
 var is_doctor := false
+var prune_client := false
+var stdio_selected := false
 var json_report := false
 var initialized := false
 var settings := ""
@@ -36,6 +39,8 @@ func start(loop: SceneTree) -> void:
 		match args[i]:
 			"doctor":
 				is_doctor = true
+			"--prune-client":
+				prune_client = true
 			"--json":
 				json_report = true
 			"--settings", "--archives":
@@ -52,13 +57,16 @@ func start(loop: SceneTree) -> void:
 				tree.quit()
 				return
 			"stdio":
-				pass
+				stdio_selected = true
 			_:
 				_usage()
 				return
 		i += 1
+	if prune_client and (not is_doctor or stdio_selected):
+		_usage()
+		return
 	if archives.is_empty():
-		archives = Local.settings_path(settings).get_base_dir().path_join("upload-labs-mcp/archives-v2")
+		archives = Local.archive_path(settings)
 	bridge.tree = tree
 	bridge.path = settings
 	bridge.jobs = rpc.jobs
@@ -74,7 +82,7 @@ func start(loop: SceneTree) -> void:
 		tree.quit(2)
 
 func _usage() -> void:
-	printerr("Usage: upload-labs-mcp [--settings FILE] [--archives DIR] [stdio | doctor [--json] | --version]")
+	printerr("Usage: upload-labs-mcp [--settings FILE] [--archives DIR] [stdio | doctor [--json] [--prune-client] | --version]")
 	tree.quit(2)
 
 func _read_lines() -> void:
@@ -151,7 +159,7 @@ func _answer(bytes: PackedByteArray) -> void:
 				payload = await rpc.handle(msg, OWNER, _progress.bind(delivery), delivery)
 				deliveries.erase(id)
 				if delivery.cancelled:
-					rpc.service.discard_delivery(delivery)
+					rpc.discard_delivery(delivery)
 					payload = {}
 		else:
 			payload = await rpc.handle(msg, OWNER)
@@ -196,6 +204,15 @@ func _doctor() -> void:
 		if report.code == "scene_loading":
 			report.code = "loading"
 			report.action = "Load a desktop and run doctor again."
+	var lock_issue := Analytics.Archives.lock_issue(archives)
+	if not lock_issue.is_empty():
+		report.issues.append(lock_issue)
+	var success: bool = report.code == "ready"
+	if prune_client:
+		report.prune_client = Store.prune()
+		success = report.prune_client.error.is_empty()
+		if not success:
+			report.issues.append(report.prune_client.error)
 	if json_report:
 		print(JSON.stringify(report))
 	else:
@@ -205,9 +222,13 @@ func _doctor() -> void:
 			print("Game: %s (%s)" % [install.get("game_directory"), install.get("runtime")])
 			for mod in install.get("mods", []):
 				print("  %s: %s (%s)" % [mod.source, mod.path, mod.version])
+		if prune_client:
+			var stats: Dictionary = report.prune_client
+			print("Client cleanup: %d packs and %d markers removed (%d bytes), %d versions kept, %d unmanaged files skipped." % [
+				stats.packs_removed, stats.markers_removed, stats.bytes_removed, stats.retained, stats.skipped])
 		for issue in report.issues:
 			print("Note: " + issue)
-	tree.quit(0 if report.code == "ready" else 1)
+	tree.quit(0 if success else 1)
 
 func close() -> void:
 	mutex.lock()

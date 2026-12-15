@@ -8,10 +8,11 @@ from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
-from upload_labs_mcp.settings import _vdf
-
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+    from pinned_godot import editor
+    from steam_vdf import read_vdf
+
     check_links = runpy.run_path(str(SCRIPTS / "build_rc.py"))["check_release_links"]
     staging = runpy.run_path(str(SCRIPTS / "stage_workshop.py"))
     stage_workshop = staging["stage"]
@@ -19,6 +20,14 @@ with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
 
 
 class ReleaseToolsTests(unittest.TestCase):
+    def test_mismatched_editor_fails_before_packing(self):
+        with (
+            patch("shutil.which", return_value="godot"),
+            patch("subprocess.check_output", return_value="4.8.stable"),
+        ):
+            with self.assertRaisesRegex(ValueError, "4.7.2.*pinned_godot.*GODOT_BIN"):
+                editor()
+
     def test_draft_notes_require_one_dated_nonempty_section(self):
         heading = "## 0.3.0 — 2026-12-12\n"
         text = "## Unreleased\n- Later\n" + heading + "\n### Fixed\n\n- Ready\n\n## 0.2.0\n- Earlier"
@@ -93,7 +102,7 @@ class ReleaseToolsTests(unittest.TestCase):
             self.assertFalse(destination.exists())
             notes_file.write_text(notes + "\n", encoding="utf-8", newline="\r\n")
             config = stage_workshop(assets, destination)
-            private = _vdf(config)["workshopitem"]
+            private = read_vdf(config)["workshopitem"]
             self.assertEqual(private["visibility"], "2")
             self.assertEqual(private["changenote"], notes)
             (media / "workshop").mkdir()
@@ -105,7 +114,7 @@ class ReleaseToolsTests(unittest.TestCase):
             )
             audit.write_text(f"## Release artifacts\n{sums}{assets_text}", encoding="utf-8")
             stage_workshop(assets, destination, public=True)
-            public = _vdf(config)["workshopitem"]
+            public = read_vdf(config)["workshopitem"]
             self.assertEqual(public["visibility"], "0")
             self.assertEqual(public["changenote"], notes)
             self.assertEqual((destination / "content" / mod.name).read_bytes(), mod.read_bytes())

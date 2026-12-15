@@ -1,6 +1,7 @@
 extends RefCounted
 ## Copies the host client only on the player's explicit request. No process is started.
 
+const Store := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/client_store.gd")
 const Activation := preload("res://mods-unpacked/EgorFedorov-UploadLabsMCP/native/activation.gd")
 const BUNDLE := "res://mods-unpacked/EgorFedorov-UploadLabsMCP/companion"
 const INSTALL := "user://upload-labs-mcp/clients"
@@ -139,6 +140,15 @@ func prepare() -> String:
 	var dir := DirAccess.open(final)
 	if dir == null or dir.is_link("programs"):
 		return "Cannot open the local client program directory."
+	var problem := Store.acquire(dir)
+	if not problem.is_empty():
+		return problem
+	var result := _activate(dir, final)
+	var unlocked := Store.release(dir)
+	return result if unlocked.is_empty() else unlocked
+
+
+func _activate(dir: DirAccess, final: String) -> String:
 	if not dir.dir_exists("programs") and dir.make_dir("programs") != OK and not dir.dir_exists("programs"):
 		return "Cannot create the local client program directory."
 	var programs := DirAccess.open(final.path_join("programs"))

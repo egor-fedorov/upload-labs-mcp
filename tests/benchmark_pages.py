@@ -8,6 +8,7 @@ import tempfile
 from pathlib import Path
 
 from benchmark_stdio import stdio
+from support import GODOT
 from test_integration import ROOT, free_port, prepare_game, run_game, stage
 
 
@@ -41,7 +42,7 @@ def main():
         shutil.copy(ROOT / "tests/benchmark_pages.gd", project)
         result = subprocess.run(
             [
-                "godot",
+                GODOT,
                 "--headless",
                 "--fixed-fps",
                 "60",

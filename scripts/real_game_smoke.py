@@ -1,4 +1,4 @@
-"""Rehearse the packaged pair against an isolated copy of a Steam/Proton profile."""
+"""Rehearse the Workshop ZIP against an isolated copy of a Steam/Proton profile."""
 
 import argparse
 import asyncio
@@ -8,19 +8,13 @@ import os
 import shutil
 import signal
 import socket
-import statistics
 import subprocess
 import tempfile
 from collections import Counter
-from functools import partial
 from pathlib import Path
 from zipfile import ZipFile
 
-from mcp import Client
-from mcp.client.stdio import StdioServerParameters, stdio_client
-
-from upload_labs_mcp.settings import _vdf
-from upload_labs_mcp.transport import WireError, request_at
+from steam_vdf import read_vdf
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = "3606890"
@@ -149,7 +143,7 @@ def subscribed_archive(game, item_id, reference):
     workshop = game.resolve().parents[1] / "workshop"
     acf = workshop / f"appworkshop_{APP}.acf"
     try:
-        state = _vdf(acf)["AppWorkshop"]
+        state = read_vdf(acf)["AppWorkshop"]
         manifest = state["WorkshopItemsInstalled"][item_id]["manifest"]
     except (OSError, KeyError, TypeError, ValueError) as exc:
         raise RuntimeError(
@@ -183,38 +177,14 @@ def require_workshop_load(log, archive):
     return matches[0]
 
 
-async def measure_hacking(port, scope, baseline):
-    result = {}
-    for budget in ("normal", "extended"):
-        times = []
-        refused = 0
-        for _ in range(20):
-            try:
-                doc = await request_at(port, "capture_snapshot", **scope, budget=budget)
-            except WireError as exc:
-                if exc.code != "capture_budget_exceeded":
-                    raise
-                refused += 1
-            else:
-                assert len(doc["nodes"]) - len(doc["external_node_ids"]) == baseline["node_count"]
-                assert len(doc["connections"]) == baseline["connection_count"]
-                times.append(doc["capture_us"])
-        times.sort()
-        result[budget] = {
-            "samples": 20,
-            "budget_refusals": refused,
-            "successful_capture_p50_us": statistics.median(times) if times else None,
-            "successful_capture_p95_us": times[(95 * len(times) - 1) // 100] if times else None,
-        }
-    return result
-
-
 async def run(work, opts):
+    if os.name != "posix":
+        raise RuntimeError("The Proton test harness runs on Linux.")
     game = opts.game or opts.steam / "steamapps/common/Upload Labs"
     zip_digest = hashlib.sha256(opts.zip.read_bytes()).hexdigest()
     subscribed = subscribed_archive(game, opts.subscribed_item, zip_digest) if opts.subscribed_item else None
     prefix, data, mods, settings = setup(work, opts)
-    if opts.native_http and not subscribed:
+    if not subscribed:
         # The loader scans Workshop after --mods-path. An installed older copy with
         # the same namespace can replace the candidate's scripts in the virtual FS.
         # Give the copied executable its own Steam library and Workshop content tree.
@@ -236,7 +206,7 @@ async def run(work, opts):
                     target.parent.mkdir(exist_ok=True)
                     shutil.copy2(other, target)
     else:
-        candidate = subscribed[0] if subscribed else None
+        candidate = subscribed[0]
     log = work / "game.log"
     command = [
         str(opts.runtime),
@@ -251,7 +221,7 @@ async def run(work, opts):
         "--max-fps",
         "60",
         "--quit-after",
-        "18000" if opts.native_http else "4800",
+        "18000",
         f"--mods-path=Z:{mods}",
         "--log-file",
         f"Z:{log}",
@@ -264,18 +234,6 @@ async def run(work, opts):
         SteamAppId=APP,
         SteamGameId=APP,
         WINEDEBUG="-all",
-    )
-    params = (
-        None
-        if opts.native_http
-        else StdioServerParameters(
-            command=str(opts.server.resolve()),
-            env={
-                "UPLOAD_LABS_MCP_SETTINGS": str(settings),
-                "STEAM_COMPAT_DATA_PATH": str(prefix),
-                "XDG_STATE_HOME": str(work / "state"),
-            },
-        )
     )
     report = {
         "zip_sha256": zip_digest,
@@ -303,205 +261,10 @@ async def run(work, opts):
             command, cwd=game, env=env, stdout=output, stderr=output, start_new_session=True
         )
         try:
-            if opts.native_http:
-                from native_game_smoke import rehearse
+            from native_game_smoke import rehearse
 
-                report.update(await rehearse(proc, log, settings, opts, action))
-                assert candidate is not None
-                report["candidate_loader_record"] = require_workshop_load(log, candidate)
-                print(json.dumps(report, indent=2), flush=True)
-                (work / "report.json").write_text(json.dumps(report, indent=2))
-                return report
-            assert params is not None
-            async with Client(stdio_client(params)) as client:
-                read = partial(read_tool, client)
-
-                pages = partial(read_records, client)
-
-                try:
-                    async with asyncio.timeout(60):
-                        while proc.poll() is None:
-                            status = await read("get_status")
-                            if status["status"] == "ready" and (await read("get_graph"))["nodes"]:
-                                break
-                            await asyncio.sleep(0.15)
-                        else:
-                            raise RuntimeError("The game exited before the desktop loaded.")
-                except (TimeoutError, RuntimeError):
-                    if subscribed:
-                        require_workshop_load(log, subscribed[0])
-                    raise
-                if subscribed:
-                    archive, installed_manifest = subscribed
-                    report["workshop_item"] = {
-                        "id": opts.subscribed_item,
-                        "steam_manifest": installed_manifest,
-                        "archive": str(archive),
-                        "load_record": require_workshop_load(log, archive),
-                    }
-                doctor = await asyncio.to_thread(
-                    subprocess.run,
-                    [str(opts.server.resolve()), "doctor", "--json", "--settings", str(settings)],
-                    env={**os.environ, "UPLOAD_LABS_MCP_STEAM_ROOT": str(opts.steam)},
-                    cwd=work,
-                    capture_output=True,
-                    text=True,
-                    timeout=12,
-                )
-                if doctor.returncode:
-                    raise RuntimeError(f"Installed companion doctor failed: {doctor.stdout} {doctor.stderr}")
-                diagnosis = json.loads(doctor.stdout)
-                if diagnosis["code"] != "ready" or diagnosis["game"]["session_id"] != status["session_id"]:
-                    raise RuntimeError(f"Doctor did not verify the same ready game session: {diagnosis}")
-                report["doctor"] = {key: diagnosis[key] for key in ("code", "server_version", "stage")}
-                with ZipFile(opts.zip) as artifact:
-                    manifest = json.loads(artifact.read(f"mods-unpacked/{MOD}/manifest.json"))
-                assert status["server_version"] == status["mod_version"] == manifest["version_number"]
-                assert status["supports_snapshots"] and status["schema_version"] == 1
-                report["status"] = status
-                if opts.demo or opts.probe:
-                    location = await action("settings_path")
-                    if location["companion_path"] != settings.as_posix():
-                        raise RuntimeError(
-                            f"In-game settings path does not match the copied profile: {location}"
-                        )
-                    report["panel_settings_path_verified"] = True
-                raw = await read(
-                    "get_graph", categories=["hacking"], include_neighbors=True, include_ports=True
-                )
-                scope = {"categories": ["hacking"], "include_neighbors": True}
-                if opts.demo:
-                    hacking = {n["id"] for n in raw["nodes"] if n["category"] == "hacking"}
-                    demo_wire = next(
-                        edge
-                        for edge in raw["connections"]
-                        if edge["from"]["node_id"] in hacking and edge["to"]["node_id"] in hacking
-                    )
-                    await action(
-                        "frame_wire",
-                        source_id=demo_wire["from"]["node_id"],
-                        target_id=demo_wire["to"]["node_id"],
-                    )
-                    await asyncio.sleep(4)
-                    async with asyncio.timeout(30):
-                        while (await action("check_toast"))["visible"]:
-                            await asyncio.sleep(0.5)
-                base = await read("snapshot", scope=scope, budget="extended")
-                assert base["node_count"] == len(raw["nodes"]) - len(raw["external_node_ids"])
-                assert base["connection_count"] == len(raw["connections"]) and base["phase"] == "post_tick"
-                groups = await read("list_groups")
-                if groups["node_groups"]:
-                    frame = groups["node_groups"][0]["id"]
-                    reference = await read("get_graph", group_ids=[frame])
-                    sample = await read("snapshot", scope={"group_ids": [frame]}, budget="extended")
-                    assert sample["node_count"] == len(reference["nodes"])
-                summary = await read("query_graph", mode="summary", snapshot_id=base["snapshot_id"])
-                assert summary["observed_ports"] == sum(len(n.get("ports", [])) for n in raw["nodes"])
-                report["hacking"] = [base["node_count"], summary["observed_ports"], base["connection_count"]]
-                if opts.measure_hacking:
-                    report["hacking_profile"] = await measure_hacking(diagnosis["port"], scope, base)
-                resource_map = await pages(
-                    "query_graph", {"mode": "resources", "snapshot_id": base["snapshot_id"]}
-                )
-                report["resource_map"] = await check_resource_map(
-                    raw, resource_map, base["snapshot_id"], pages
-                )
-                archive = await read(
-                    "snapshot", action="save", snapshot_id=base["snapshot_id"], name="Before rebuild"
-                )
-                if opts.demo:
-                    await capture_demo(opts.demo, data, raw, demo_wire, base, read, pages, action)
-                    return report
-                if opts.probe:
-                    report["order"] = await action("order")
-                    witness = report["order"]["node_id"]
-                    samples = []
-                    for _ in range(5):
-                        frozen = await read("snapshot", scope={"node_ids": [witness], "detail": "compact"})
-                        records = await pages(
-                            "query_graph",
-                            {"mode": "nodes", "snapshot_id": frozen["snapshot_id"], "node_ids": [witness]},
-                        )
-                        (name,) = [r["name"] for r in records if r["kind"] == "node"]
-                        assert name.startswith("POST-"), (name, frozen)
-                        samples.append((frozen["tick"], int(name.removeprefix("POST-"))))
-                    assert len({tick for tick, _ in samples}) == 5
-                    assert len({tick - marker for tick, marker in samples}) == 1, samples
-                    assert report["order"]["negative_control"].startswith("MIXED-")
-                    report["order"]["samples"] = samples
-                    chosen = next(
-                        n
-                        for n in raw["nodes"]
-                        if n.get("ports") and not n["paused"] and any(p["targets"] for p in n["ports"])
-                    )
-                    node = chosen["id"]
-                    port = next(p["id"] for p in chosen["ports"] if p["targets"])
-                    initial = await read("snapshot", scope={"node_ids": [node], "include_neighbors": True})
-                    await action("pause", node_id=node, value=True)
-                    watch = await read(
-                        "observe",
-                        action="start",
-                        scope={"node_ids": [node]},
-                        interval_seconds=0.25,
-                        duration_seconds=1.5,
-                    )
-                    await asyncio.sleep(0.6)
-                    await read("observe", action="stop", watch_id=watch["watch_id"])
-                    evidence = await read("diagnose", watch_id=watch["watch_id"])
-                    assert evidence["samples"] >= 2 and evidence["records"], evidence
-                    await action("pause", node_id=node, value=False)
-                    await action("disconnect", node_id=node, port_id=port)
-                    diff = await pages("compare_snapshots", {"before": initial["snapshot_id"]})
-                    assert diff and any("connection" in compact_record(r) for r in diff), diff
-                    report["rebuild_changes"] = len(diff)
-                    report["observed_ticks"] = evidence["samples"]
-                    whole = await read("snapshot", scope={"detail": "detailed"}, budget="extended")
-                    findings = await pages("diagnose", {"snapshot_id": whole["snapshot_id"]})
-                    report["rule_ids"] = sorted({str(r.get("rule", r.get("rule_id"))) for r in findings})
-                    missing = next(r for r in findings if r.get("rule") == "process_input_shortfall")
-                    model = await action("shortfall", node_id=missing["node_id"], port_id=missing["port_id"])
-                    numeric = await pages("diagnose", {"scope": {"node_ids": [missing["node_id"]]}})
-                    assert not model["gate_open"] and model["stock"] < model["needed"]
-                    assert any(
-                        r.get("rule") == "process_input_shortfall" and r["port_id"] == model["port_id"]
-                        for r in numeric
-                    )
-                    report["process_gate"] = model
-                    setup_cpu = await action("prepare_processor")
-                    cpu = setup_cpu["node_id"]
-                    saved = await read("snapshot", scope={"node_ids": [cpu]})
-                    candidates = await pages("diagnose", {"snapshot_id": saved["snapshot_id"]})
-                    (candidate,) = [r for r in candidates if r["kind"] == "candidate"]
-                    receipt = await action("upgrade", node_id=cpu)
-                    changed = await pages("compare_snapshots", {"before": saved["snapshot_id"]})
-                    assert receipt["ui_price_matches"] and receipt["price"] == candidate["cost"]
-                    assert (
-                        receipt["before_speed"] == candidate["current_base_speed"]
-                        and receipt["after_speed"] == candidate["next_base_speed"]
-                    )
-                    assert changed and receipt["after_level"] == receipt["before_level"] + 1
-                    report["cpu_ui"] = {**setup_cpu, **receipt}
-                    report["recommendations"] = [candidate]
-            async with Client(stdio_client(params)) as restarted:
-                read = partial(read_tool, restarted)
-                catalog = await read("list_archives", query="BEFORE")
-                (entry,) = catalog["records"]
-                assert entry["archive_id"] == archive["archive_id"] and entry["name"] == "Before rebuild"
-                restored = await read("snapshot", action="open", archive_id=entry["archive_id"])
-                assert restored["source"] == "imported" and restored["session_id"] == base["session_id"]
-                assert restored["snapshot_id"] != base["snapshot_id"]
-                replayed = await read_records(
-                    restarted, "query_graph", {"mode": "resources", "snapshot_id": restored["snapshot_id"]}
-                )
-                assert replayed == resource_map
-                comparison = await read("compare_snapshots", before=restored["snapshot_id"])
-                if opts.probe:
-                    assert comparison["counts"].get("connection_removed", 0) > 0, comparison["counts"]
-                report["reopened_baseline"] = {
-                    "source": restored["source"],
-                    "replayed_rows": len(replayed),
-                    "changes": comparison["counts"],
-                }
+            report.update(await rehearse(proc, log, settings, opts, action))
+            report["candidate_loader_record"] = require_workshop_load(log, candidate)
             print(json.dumps(report, indent=2), flush=True)
             (work / "report.json").write_text(json.dumps(report, indent=2))
         finally:
@@ -568,10 +331,6 @@ async def capture_demo(destination, data, graph, wire, base, read, pages, action
     (destination / "change.json").write_text(json.dumps(result, indent=2) + "\n")
 
 
-def compact_record(row):
-    return json.dumps(row, separators=(",", ":"))
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     steam = Path.home() / ".local/share/Steam"
@@ -591,14 +350,14 @@ def main():
         help="Require Steam's installed Workshop ZIP, match it against --zip and verify its loader path.",
     )
     parser.add_argument(
-        "--measure-hacking", action="store_true", help="Measure 20 manual hacking captures under each budget."
+        "--measure-hacking",
+        action="store_true",
+        help="Measure three batches of 20 normal-budget hacking captures.",
     )
     parser.add_argument("--game", type=Path)
     parser.add_argument("--prefix", type=Path)
     parser.add_argument("--zip", type=Path, required=True)
-    transport = parser.add_mutually_exclusive_group(required=True)
-    transport.add_argument("--server", type=Path, help="Exercise the 0.1.0 stdio companion.")
-    transport.add_argument(
+    parser.add_argument(
         "--native-http", action="store_true", help="Exercise the standalone Workshop MCP endpoint."
     )
     parser.add_argument(

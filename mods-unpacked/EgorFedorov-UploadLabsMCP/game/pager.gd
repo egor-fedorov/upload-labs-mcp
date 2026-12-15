@@ -77,6 +77,10 @@ var desktop_id := 0
 var generation := -1
 
 
+func discard(prefix: String) -> void:
+	scans.erase(prefix)
+
+
 func clear() -> void:
 	scans.clear()
 

@@ -1,0 +1,1119 @@
+{
+  "prompts": [
+    {
+      "arguments": [
+        {
+          "name": "category",
+          "required": true
+        }
+      ],
+      "description": "Record a baseline and verify the effect of a player rebuild.",
+      "name": "compare_rebuild"
+    },
+    {
+      "arguments": [
+        {
+          "name": "node_id",
+          "required": true
+        }
+      ],
+      "description": "Observe a local chain and explain an idle node.",
+      "name": "investigate_idle"
+    },
+    {
+      "arguments": [
+        {
+          "name": "category",
+          "required": true
+        }
+      ],
+      "description": "Identify resources, suppliers and consumers in a category.",
+      "name": "inspect_resources"
+    }
+  ],
+  "resourceSchema": {
+    "additionalProperties": true,
+    "properties": {
+      "description": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Description"
+      },
+      "id": {
+        "title": "Id",
+        "type": "string"
+      },
+      "name": {
+        "anyOf": [
+          {
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "default": null,
+        "title": "Name"
+      }
+    },
+    "required": [
+      "id"
+    ],
+    "title": "Resource",
+    "type": "object"
+  },
+  "resourceTemplates": [
+    {
+      "description": "Read one resource definition from the running game, including entries added by mods.",
+      "mimeType": "application/json",
+      "name": "resource_entry",
+      "uriTemplate": "upload-labs://catalog/{resource_id}"
+    }
+  ],
+  "resources": [
+    {
+      "description": "Meaning and limits of port observations on the supported game build.",
+      "mimeType": "text/plain",
+      "name": "measurements",
+      "uri": "upload-labs://help/measurements"
+    }
+  ],
+  "text": {
+    "upload-labs://help/measurements": "count can denote stock, power or progress. On a stock Process.resources input, required is the portion size. For hacker experience it is a level threshold. production can be nominal. Zero is measured. Read metrics.state and unit before using a value. A physical output can have inactive recipients. Compare observations within one desktop generation and use watch coverage."
+  },
+  "tools": [
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Report availability, offline reason, component versions and graph capabilities.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "get_statusArguments",
+        "type": "object"
+      },
+      "name": "get_status",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Status"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Status]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Discover category IDs with live node counts and player Node Group IDs and names.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {},
+        "title": "list_groupsArguments",
+        "type": "object"
+      },
+      "name": "list_groups",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Groups"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Groups]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read live nodes and directed connections in one frame. Use snapshot for post-tick analysis.\n\nFor a subsystem, pass categories such as [\"hacking\"]. Discover IDs with list_groups.\nEach list selects a union. Passing both selects the intersection. To see incoming\nand outgoing cross-group connections, enable include_neighbors. external_node_ids\nidentifies those extra nodes. This option requires a selector. Call get_graph()\nfor the whole desktop. For a large selection, use get_graph_page.\n\nSet include_ports=True with a selector to read pause state, port resources,\nsource/targets and count/production/required for all selected nodes in one\ncall. External neighbors stay summaries. A null measurement is unavailable.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Categories"
+          },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group Ids"
+          },
+          "include_neighbors": {
+            "default": false,
+            "title": "Include Neighbors",
+            "type": "boolean"
+          },
+          "include_ports": {
+            "default": false,
+            "title": "Include Ports",
+            "type": "boolean"
+          }
+        },
+        "title": "get_graphArguments",
+        "type": "object"
+      },
+      "name": "get_graph",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Graph"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Graph]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Read a large graph in bounded pages of node, port and link records.\n\nStart with categories=[\"hacking\"], group_ids, or no filters for all nodes. Membership is\nfixed at the start. Each node and its links are sampled when visited. A\nconnection points from an output to an input. A port_target records an\noutgoing link outside a selection when external neighbors are omitted.\nContinue with the returned next_cursor alone. Stop when it is null.\nCursors expire after two idle minutes or a desktop change.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Categories"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "group_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Group Ids"
+          },
+          "include_neighbors": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Neighbors"
+          },
+          "include_ports": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Include Ports"
+          }
+        },
+        "title": "get_graph_pageArguments",
+        "type": "object"
+      },
+      "name": "get_graph_page",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Page"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Page]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Inspect one node by ID from get_graph, including its ports, neighbors and metrics.\n\nA port's source feeds it and its targets receive from it. Count, production and\nrequired are raw in-game measurements. A null measurement is unavailable.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "title": "Node Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "title": "get_nodeArguments",
+        "type": "object"
+      },
+      "name": "get_node",
+      "outputSchema": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/Node"
+          },
+          {
+            "$ref": "#/$defs/Fault"
+          }
+        ],
+        "title": "LegacyResult[Node]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Capture a post-tick scope once. Retain the returned ID for analysis or comparison.\nUse extended only for an explicitly requested, potentially slower manual capture.\nSave a snapshot ID with an optional searchable name. Open its archive ID while the game is offline.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "default": "capture",
+            "enum": [
+              "capture",
+              "save",
+              "open",
+              "release"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "archive_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Archive Id"
+          },
+          "budget": {
+            "default": "normal",
+            "enum": [
+              "normal",
+              "extended"
+            ],
+            "title": "Budget",
+            "type": "string"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          }
+        },
+        "title": "snapshotArguments",
+        "type": "object"
+      },
+      "name": "snapshot",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Reference"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[Reference]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Find saved baselines by a case-insensitive name fragment, newest save first, even offline.\nPass a cursor alone to continue, or open a returned archive_id with snapshot(action=\"open\").\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "query": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Query"
+          }
+        },
+        "title": "list_archivesArguments",
+        "type": "object"
+      },
+      "name": "list_archives",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ArchivePage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[ArchivePage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Search, summarize, inspect nodes, trace a resource or find a directed path in one snapshot.\nSelect a subsystem with scope={\"categories\":[\"hacking\"]} or scope.group_ids.\ncategory, text and node_type filter search only. Use node_ids for nodes, node_id for trace or path\nand target_id for path. resource applies to search, resources, trace and path.\nUse resources to count selected ports and physical wires by resource. Pass a resource ID for endpoints\nand transfer eligibility at the sampled tick.\nUse scope.node_ids with radius for a local neighborhood. A manual live read accepts capture_budget.\nContinue a result with its cursor alone.\nCheck complete for search coverage and next_cursor for more computed records.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Category"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "direction": {
+            "default": "upstream",
+            "enum": [
+              "upstream",
+              "downstream"
+            ],
+            "title": "Direction",
+            "type": "string"
+          },
+          "max_depth": {
+            "default": 3,
+            "maximum": 12,
+            "minimum": 0,
+            "title": "Max Depth",
+            "type": "integer"
+          },
+          "max_edges": {
+            "default": 256,
+            "maximum": 2000,
+            "minimum": 1,
+            "title": "Max Edges",
+            "type": "integer"
+          },
+          "max_nodes": {
+            "default": 50,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Max Nodes",
+            "type": "integer"
+          },
+          "mode": {
+            "anyOf": [
+              {
+                "enum": [
+                  "summary",
+                  "search",
+                  "nodes",
+                  "trace",
+                  "path",
+                  "topology",
+                  "boundary",
+                  "components"
+                ],
+                "type": "string"
+              },
+              {
+                "const": "resources",
+                "type": "string"
+              }
+            ],
+            "default": "summary",
+            "title": "Mode"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Id"
+          },
+          "node_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 500,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Ids"
+          },
+          "node_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Node Type"
+          },
+          "resource": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Resource"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          },
+          "target_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Target Id"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Text"
+          }
+        },
+        "title": "query_graphArguments",
+        "type": "object"
+      },
+      "name": "query_graph",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/QueryPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[QueryPage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Compare a baseline with a compatible snapshot or capture its current scope again.\nReports topology, group membership, settings, measurements and diagnostic changes.\nA manual capture of the current scope accepts capture_budget.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "After"
+          },
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          }
+        },
+        "title": "compare_snapshotsArguments",
+        "type": "object"
+      },
+      "name": "compare_snapshots",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DifferencePage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[DifferencePage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Sample at start and at intervals strictly before the deadline, up to max_samples.\nRead or stop in the same workspace. Check missed, limits_hit and timestamps before inferring idle frequency.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "start",
+              "read",
+              "stop"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "duration_seconds": {
+            "default": 60,
+            "exclusiveMinimum": 0,
+            "maximum": 600,
+            "title": "Duration Seconds",
+            "type": "number"
+          },
+          "interval_seconds": {
+            "default": 2,
+            "maximum": 600,
+            "minimum": 0.25,
+            "title": "Interval Seconds",
+            "type": "number"
+          },
+          "max_samples": {
+            "default": 600,
+            "maximum": 600,
+            "minimum": 1,
+            "title": "Max Samples",
+            "type": "integer"
+          },
+          "memory_mib": {
+            "default": 16,
+            "maximum": 64,
+            "minimum": 1,
+            "title": "Memory Mib",
+            "type": "integer"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "watch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Watch Id"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "observeArguments",
+        "type": "object"
+      },
+      "name": "observe",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/WatchPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[WatchPage]",
+        "type": "object"
+      }
+    },
+    {
+      "annotations": {
+        "destructiveHint": false,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Explain measured constraints, idle states and available upgrades with evidence.\nUse watch_id for sampled persistence. A budget maps in-game currency IDs to spending limits.\ncapture_budget controls the cost of a single manual live read.\n",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "before": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Before"
+          },
+          "budget": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Budget"
+          },
+          "capture_budget": {
+            "anyOf": [
+              {
+                "enum": [
+                  "normal",
+                  "extended"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Capture Budget"
+          },
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Cursor"
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/Scope"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "snapshot_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Snapshot Id"
+          },
+          "watch_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Watch Id"
+          }
+        },
+        "title": "diagnoseArguments",
+        "type": "object"
+      },
+      "name": "diagnose",
+      "outputSchema": {
+        "additionalProperties": true,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/DiagnosisPage"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ErrorInfo"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "title": "Outcome[DiagnosisPage]",
+        "type": "object"
+      }
+    }
+  ]
+}

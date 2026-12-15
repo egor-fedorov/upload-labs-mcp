@@ -13,9 +13,8 @@ import time
 from pathlib import Path
 
 from benchmark_stdio import stdio
+from bridge_probe import WireError, request_at
 from test_integration import ROOT, free_port, prepare_game, run_game, stage
-
-from upload_labs_mcp.transport import WireError, request_at
 
 SHAPES = ("chain", "ring", "hub", "overlap")
 SIZES = (50, 200, 1000, 5000)

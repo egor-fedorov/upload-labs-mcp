@@ -11,15 +11,12 @@ import unittest
 from pathlib import Path
 from zipfile import ZipFile
 
-from test_validation import broken_wires
-
-from upload_labs_mcp.history import History
+from graph_fixtures import broken_wires, detailed, wired
+from support import GODOT
 
 ROOT = Path(__file__).resolve().parents[1]
-GODOT = shutil.which("godot")
 
 
-@unittest.skipUnless(GODOT, "requires Godot 4.7.2")
 class NativeStateTests(unittest.TestCase):
     def setUp(self):
         self.home = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -39,7 +36,7 @@ class NativeStateTests(unittest.TestCase):
 
     def command(self, mode, *args):
         return [
-            "godot",
+            GODOT,
             "--headless",
             "--no-header",
             "--path",
@@ -62,6 +59,34 @@ class NativeStateTests(unittest.TestCase):
         self.assertIn('{"failures":[]}', proc.stdout)
         return proc.stdout.splitlines()
 
+    def test_abandoned_http_delivery_rolls_back_only_fresh_handles(self):
+        self.check_run("delivery")
+
+    def test_exact_metrics_and_parallel_endpoints_in_legacy_only_directory(self):
+        graph = wired()
+        graph["connections"].append(graph["connections"][0])
+        graph["nodes"][0]["ports"][0]["targets"] *= 2
+        graph["nodes"][0]["ports"][0]["direction"] = "bidirectional"
+        docs = [copy.deepcopy(graph)]
+        graph["external_node_ids"] = ["b"]
+        del graph["nodes"][1]["ports"]
+        docs.append(copy.deepcopy(graph))
+        graph["scope"] = {"detail": "compact"}
+        del graph["nodes"][0]["ports"]
+        docs.append(graph)
+        docs.extend(
+            detailed(None, {"state": "exact_integer", "exact": str(value), "unit": None})
+            for value in (-(2**63), 2**63 - 1)
+        )
+        docs.extend(
+            detailed(value, {"state": "observed", "unit": None, "future_label": "future value"})
+            for value in (0, 2**53 - 1, 1e308, 1e-300)
+        )
+        for index, doc in enumerate(docs):
+            (self.legacy / f"{index:032x}.json").write_bytes(json.dumps(doc).encode())
+        self.check_run("legacy_only", len(docs))
+        self.assertEqual(len(list(self.legacy.iterdir())), len(docs))
+
     def test_owner_lifetime_transactions_and_sampled_evidence(self):
         self.check_run("runtime")
 
@@ -81,11 +106,18 @@ class NativeStateTests(unittest.TestCase):
             "external_node_ids": [],
             "groups": [],
         }
-        original = History(state_dir=self.legacy.parent)
-        ref = original.capture(doc, "live_capture")
-        saved = original.save(ref["snapshot_id"], "Old save")
+
+        def write_legacy(index, name):
+            key = f"{index + 1000:032x}"
+            (self.legacy / f"{key}.json").write_bytes(json.dumps(doc).encode())
+            (self.legacy / f"{key}.meta").write_bytes(
+                json.dumps(dict(name=name, captured_at=doc["captured_at"])).encode()
+            )
+            return key
+
+        saved = {"archive_id": write_legacy(0, "Old save")}
         for i in range(72):
-            original.save(ref["snapshot_id"], f"Page {i} " + "界" * 115)
+            write_legacy(i + 1, f"Page {i} " + "界" * 115)
         invalid = []
 
         def fixture(data):
@@ -98,6 +130,10 @@ class NativeStateTests(unittest.TestCase):
 
         for damaged in [
             *broken_wires(),
+            {**doc, "schema_version": True},
+            {**doc, "extension": 10**400},
+            {**doc, "extension": "\ud800"},
+            detailed(0, {"state": "observed", "unit": None, "value": 700}),
             {**doc, "schema_version": 1.0},
             {**doc, "captured_at": "2026-02-31T12:00:00Z"},
             {**doc, "scope": {"radius": 4}},
@@ -144,8 +180,7 @@ class NativeStateTests(unittest.TestCase):
         lines = self.check_run("archives", saved["archive_id"], ",".join(invalid), "e" * 32)
         exported = next(line.split()[1] for line in lines if line.startswith("EXPORTED "))
         self.assertEqual(json.loads((self.primary / f"{exported}.json").read_bytes()), doc)
-        again = original.open(saved["archive_id"])
-        self.assertEqual(original.get(again["snapshot_id"], "snapshot")[0], doc)
+        self.assertEqual(json.loads((self.legacy / (saved["archive_id"] + ".json")).read_bytes()), doc)
 
     def test_two_native_processes_enforce_one_archive_quota(self):
         markers = [self.home / f"ready-{i}" for i in range(2)]
