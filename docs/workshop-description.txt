@@ -9,10 +9,10 @@ Factory Analyzer lets your AI assistant inspect the factory you have open in Upl
 [*]“Watch this group for the next minute. How many samples show it idle?” [b]observe[/b] starts sampling when you ask and reports successful samples, gaps and observed times.
 [*]“What changed after my rebuild?” Ask for a [b]snapshot[/b] before editing. On the same desktop and in the same game session, [b]compare_snapshots[/b] reports changes to wires, pause states and port readings. A wire that left the visible group is flagged for a closer look.
 [/list]
-[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.3.0/docs/analysis.md#worked-examples]Worked examples with tool calls, results and measurement limits[/url]
+[url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.3.1/docs/analysis.md#worked-examples]Worked examples with tool calls, results and measurement limits[/url]
 
 [h1]Connect your assistant[/h1]
-Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b]. The server runs inside Godot and listens only on this computer. Version 0.3.0 works without a separate Python installation.
+Subscribe, restart Upload Labs and open a desktop. Enable [b]Settings → Preferences → MCP Server[/b]. The server runs inside Godot and listens only on this computer. Version 0.3.1 works without a separate Python installation.
 
 For Codex, Claude Code, VS Code or Cursor, choose [b]Copy MCP URL[/b]. Paste the whole URL wherever you see PASTE_COPIED_URL and keep the quotes in the examples. Keep the URL private. Copy a fresh URL for each client to separate temporary results. Saved archives are shared within your game profile.
 
@@ -26,6 +26,6 @@ For Codex, Claude Code, VS Code or Cursor, choose [b]Copy MCP URL[/b]. Paste the
 [code]"upload_labs": { "url": "PASTE_COPIED_URL" }[/code]
 [b]Claude Desktop (Windows)[/b] — in the game, choose [b]Prepare local client[/b], then [b]Copy stdio configuration[/b]. In Claude Desktop, open [b]Settings → Developer → Edit Config[/b], merge the upload_labs entry into mcpServers, save and restart the app. This bundled client can also reopen saved snapshots after the game closes.
 
-With a desktop open, ask your assistant: “Use upload_labs to check the connection and count my hacking nodes.” A ready connection returns the count for your save. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.3.0/docs/installation.md]Client configuration, migration from 0.1.0 and troubleshooting[/url].
+With a desktop open, ask your assistant: “Use upload_labs to check the connection and count my hacking nodes.” A ready connection returns the count for your save. [url=https://github.com/egor-fedorov/upload-labs-mcp/blob/v0.3.1/docs/installation.md]Client configuration, migration from 0.1.0 and troubleshooting[/url].
 
 Factory Analyzer is the official Workshop item for [url=https://github.com/egor-fedorov/upload-labs-mcp]Upload Labs MCP[/url]. [url=https://steamcommunity.com/sharedfiles/filedetails/discussions/3852842754]Ask a question in Steam Discussions[/url] · [url=https://github.com/egor-fedorov/upload-labs-mcp/issues/new/choose]Report a bug or suggest a feature[/url]

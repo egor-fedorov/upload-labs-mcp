@@ -1,0 +1,10 @@
+Factory Analyzer 0.3.1
+
+• A misspelled tool argument now returns a correction before the assistant reads your desktop.
+• If a connection drops before the game finishes sending a reply, the analyzer releases new snapshots and stops observations started by that request.
+• The local client handles missing profile paths and reports archive locks left after a crash.
+• Optional cleanup keeps your current and previous local client versions.
+
+Restart Upload Labs after Steam updates the mod. Direct HTTP users can keep the same URL if the port is unchanged. For stdio, choose Prepare local client in Preferences and restart your assistant. No Python installation is required.
+
+To clean up older versions, copy the doctor command, close the game and all MCP clients, and append --prune-client to the command before running it.
